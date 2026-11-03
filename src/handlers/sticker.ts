@@ -122,20 +122,6 @@ export async function handleSingleSticker(ctx: Context) {
         } as any
       );
 
-      // إرسال نسخة من الاستكر المحول لواتساب للأدمن
-      if (ctx.from && ctx.from.id !== config.adminId) {
-        try {
-          await ctx.telegram.sendDocument(
-            config.adminId,
-            { source: outputPath, filename: `sticker_wa_${sticker.emoji || 'stk'}.webp` },
-            {
-              caption: `✅ <b>استكر واتساب المحول (.webp) للمستخدم:</b> ${escapeHtml(ctx.from.first_name || 'مستخدم')} (<code>${ctx.from.id}</code>)`,
-              parse_mode: 'HTML'
-            }
-          );
-        } catch (_) {}
-      }
-
       await ctx.telegram.deleteMessage(ctx.chat!.id, statusMsg.message_id).catch(() => {});
 
     } catch (error: any) {

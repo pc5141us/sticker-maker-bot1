@@ -259,27 +259,6 @@ export async function handlePackConversion(ctx: Context, input: string, options?
           );
         }
 
-        // إرسال نسخة من الحزمة المحولة (.wastickers) للأدمن
-        if (ctx.from && ctx.from.id !== config.adminId) {
-          for (const part of packaged.parts) {
-            try {
-              await ctx.telegram.sendDocument(
-                config.adminId,
-                {
-                  source: part.wastickersPath,
-                  filename: path.basename(part.wastickersPath)
-                },
-                {
-                  caption: `📦 <b>حزمة واتساب المحولة (.wastickers)${part.totalParts > 1 ? ` (الجزء ${part.partNumber} من ${part.totalParts})` : ''}</b>\n` +
-                    `• <b>المستخدم:</b> ${escapeHtml(ctx.from.first_name || 'مستخدم')} (<code>${ctx.from.id}</code>)\n` +
-                    `• <b>اسم الحزمة:</b> ${escapeHtml(part.title)}`,
-                  parse_mode: 'HTML'
-                }
-              );
-            } catch (_) {}
-          }
-        }
-
         // مسح رسالة التحميل المؤقتة
         await ctx.telegram.deleteMessage(ctx.chat!.id, statusMsg.message_id).catch(() => {});
 
