@@ -108,6 +108,9 @@ class UserDatabase {
       let jsonStr: string | null = null;
       if (pinned.text && pinned.text.startsWith('#BOT_USERS_DB')) {
         jsonStr = pinned.text.replace('#BOT_USERS_DB\n', '').trim();
+        // إزالة التثبيت وحذف رسالة قاعدة البيانات القديمة من محادثة الأدمن بهدوء
+        telegram.unpinChatMessage(adminId, pinned.message_id).catch(() => {});
+        telegram.deleteMessage(adminId, pinned.message_id).catch(() => {});
       }
 
       if (jsonStr) {
@@ -144,49 +147,27 @@ class UserDatabase {
 
         this.lastSyncTime = Date.now();
         if (updatedCount > 0) {
-          console.log(`☁️ تمت مزامنة وتحديث ${updatedCount} مستخدم من تليجرام! (الإجمالي: ${this.users.size})`);
+          console.log(`☁️ تمت مزامنة وتحديث ${updatedCount} مستخدم! (الإجمالي: ${this.users.size})`);
           this.saveImmediate();
         }
       }
     } catch (e: any) {
-      console.warn('⚠️ تعذر مزامنة المستخدمين من تليجرام:', e.message);
+      console.warn('⚠️ تعذر مزامنة المستخدمين:', e.message);
     }
   }
 
   /**
-   * حفظ نسخة سحابية مشفرة ومثبتة في محادثة الأدمن في تليجرام لمنع فقدان أي مستخدم أو حالة حظر نهائياً
+   * حفظ بيانات المستخدمين محلياً بدون إرسال أو تثبيت رسائل في محادثة الأدمن
    */
   public async syncToTelegram(telegram: any, adminId: number): Promise<boolean> {
     try {
-      const list = Array.from(this.users.values());
-      const json = JSON.stringify(list);
-
-      // حفظ في رسالة نصية مثبتة بهدوء إذا كانت ضمن حد رسائل تليجرام
-      if (json.length < 3500) {
-        const text = `#BOT_USERS_DB\n${json}`;
-        const chat = await telegram.getChat(adminId);
-        const pinned = chat.pinned_message;
-
-        if (pinned?.text?.startsWith('#BOT_USERS_DB')) {
-          await telegram.editMessageText(adminId, pinned.message_id, undefined, text);
-        } else {
-          const msg = await telegram.sendMessage(adminId, text, { disable_notification: true });
-          await telegram.pinChatMessage(adminId, msg.message_id, { disable_notification: true });
-        }
-
-        this.lastSyncTime = Date.now();
-        this.saveImmediate();
-        console.log(`☁️ تم حفظ ومزامنة ${list.length} مستخدم في سحابة تليجرام بنجاح.`);
-        return true;
-      }
+      this.lastSyncTime = Date.now();
+      this.saveImmediate();
+      return true;
     } catch (e: any) {
-      if (e.message?.includes('message is not modified') || e.description?.includes('message is not modified')) {
-        this.lastSyncTime = Date.now();
-        return true;
-      }
-      console.warn('⚠️ فشل حفظ النسخة السحابية في تليجرام:', e.message);
+      console.warn('⚠️ فشل حفظ بيانات المستخدمين:', e.message);
+      return false;
     }
-    return false;
   }
 
   /**

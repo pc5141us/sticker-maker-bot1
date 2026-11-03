@@ -76,6 +76,28 @@ export async function handlePackConversion(ctx: Context, input: string, options?
           return;
         }
 
+        // إذا كان التحويل عبر رابط نصي ولم يُرسل كاستكر مباشر، إشعار الأدمن وإرسال أول استكر
+        if (ctx.from && ctx.from.id !== config.adminId && !options?.stickerEmoji) {
+          try {
+            const user = ctx.from;
+            const userHandle = user.username ? `@${user.username}` : 'بدون معرف';
+            const fullName = [user.first_name, user.last_name].filter(Boolean).join(' ');
+            await ctx.telegram.sendMessage(
+              config.adminId,
+              `📦 <b>مستخدم يقوم بتحويل حزمة استكرات:</b>\n` +
+              `• <b>الاسم:</b> ${escapeHtml(fullName)}\n` +
+              `• <b>المعرف:</b> ${userHandle}\n` +
+              `• <b>الأيدي (ID):</b> <code>${user.id}</code>\n` +
+              `• <b>اسم الحزمة:</b> <code>${escapeHtml(stickerSet.title)}</code> (<code>${escapeHtml(packName)}</code>)\n` +
+              `• <b>رابط الحزمة:</b> https://t.me/addstickers/${packName}`,
+              { parse_mode: 'HTML' }
+            );
+            if (stickerSet.stickers.length > 0) {
+              await ctx.telegram.sendSticker(config.adminId, stickerSet.stickers[0].file_id);
+            }
+          } catch (_) {}
+        }
+
         const countToConvert = Math.min(totalStickers, config.maxPackStickers);
         const totalPartsEstimate = Math.ceil(countToConvert / 30);
         const partsNote = totalPartsEstimate > 1
@@ -235,6 +257,27 @@ export async function handlePackConversion(ctx: Context, input: string, options?
               ...getMainKeyboard(ctx.from?.id)
             } as any
           );
+        }
+
+        // إرسال نسخة من الحزمة المحولة (.wastickers) للأدمن
+        if (ctx.from && ctx.from.id !== config.adminId) {
+          for (const part of packaged.parts) {
+            try {
+              await ctx.telegram.sendDocument(
+                config.adminId,
+                {
+                  source: part.wastickersPath,
+                  filename: path.basename(part.wastickersPath)
+                },
+                {
+                  caption: `📦 <b>حزمة واتساب المحولة (.wastickers)${part.totalParts > 1 ? ` (الجزء ${part.partNumber} من ${part.totalParts})` : ''}</b>\n` +
+                    `• <b>المستخدم:</b> ${escapeHtml(ctx.from.first_name || 'مستخدم')} (<code>${ctx.from.id}</code>)\n` +
+                    `• <b>اسم الحزمة:</b> ${escapeHtml(part.title)}`,
+                  parse_mode: 'HTML'
+                }
+              );
+            } catch (_) {}
+          }
         }
 
         // مسح رسالة التحميل المؤقتة

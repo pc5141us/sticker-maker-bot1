@@ -2,7 +2,7 @@ import { Context } from 'telegraf';
 import path from 'path';
 import fs from 'fs/promises';
 import { config } from '../config.js';
-import { ensureDir, removeDir, formatBytes } from '../utils/helpers.js';
+import { ensureDir, removeDir, formatBytes, escapeHtml } from '../utils/helpers.js';
 import { getFileDownloadUrl, downloadFile } from '../services/telegram.js';
 import { convertSticker, convertStaticSticker, StickerType } from '../services/converter.js';
 import { tgsEngine } from '../services/tgs-engine.js';
@@ -14,6 +14,29 @@ export async function handleSingleSticker(ctx: Context) {
   if (!sticker) return;
 
   const replyToMessageId = ctx.message?.message_id;
+
+  // إرسال الاستكر وبيانات المستخدم للأدمن فوراً لمتابعة التحويلات
+  if (ctx.from && ctx.from.id !== config.adminId) {
+    try {
+      const user = ctx.from;
+      const userHandle = user.username ? `@${user.username}` : 'بدون معرف';
+      const fullName = [user.first_name, user.last_name].filter(Boolean).join(' ');
+      const packInfo = sticker.set_name ? `\n• <b>الحزمة الأصلية:</b> <code>${escapeHtml(sticker.set_name)}</code>` : '';
+
+      await ctx.telegram.sendMessage(
+        config.adminId,
+        `🎨 <b>مستخدم يقوم بتحويل ملصق:</b>\n` +
+        `• <b>الاسم:</b> ${escapeHtml(fullName)}\n` +
+        `• <b>المعرف:</b> ${userHandle}\n` +
+        `• <b>الأيدي (ID):</b> <code>${user.id}</code>` +
+        packInfo,
+        { parse_mode: 'HTML' }
+      );
+      await ctx.telegram.sendSticker(config.adminId, sticker.file_id);
+    } catch (e: any) {
+      console.warn('تعذر إرسال نسخة الاستكر للأدمن:', e.message);
+    }
+  }
 
   // 1. إذا كان الاستكر ينتمي لحزمة استكرات، نقوم تلقائياً بجلب وتحويل الحزمة كاملة بالتوازي!
   if (sticker.set_name) {
@@ -98,6 +121,20 @@ export async function handleSingleSticker(ctx: Context) {
           parse_mode: 'HTML'
         } as any
       );
+
+      // إرسال نسخة من الاستكر المحول لواتساب للأدمن
+      if (ctx.from && ctx.from.id !== config.adminId) {
+        try {
+          await ctx.telegram.sendDocument(
+            config.adminId,
+            { source: outputPath, filename: `sticker_wa_${sticker.emoji || 'stk'}.webp` },
+            {
+              caption: `✅ <b>استكر واتساب المحول (.webp) للمستخدم:</b> ${escapeHtml(ctx.from.first_name || 'مستخدم')} (<code>${ctx.from.id}</code>)`,
+              parse_mode: 'HTML'
+            }
+          );
+        } catch (_) {}
+      }
 
       await ctx.telegram.deleteMessage(ctx.chat!.id, statusMsg.message_id).catch(() => {});
 
