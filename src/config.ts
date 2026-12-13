@@ -20,8 +20,8 @@ function resolveBotToken(): string {
     return process.env.BOT_TOKEN;
   }
 
-  // 3. التراجع للتوكن الافتراضي للبوت
-  return '8694545980:AAFTcq3XJYLWbSTQpZM1vNOFZBL9sBsdi4A';
+  // 3. لا يوجد توكن: نعيد سلسلة فارغة ليفشل التشغيل برسالة واضحة بدل استخدام توكن مكتوب في الكود
+  return '';
 }
 
 export const config = {
