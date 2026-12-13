@@ -30,11 +30,12 @@ export async function getFileDownloadUrl(tg: any, fileId: string, retries = 2): 
 /**
  * تحميل الملف وحفظه محلياً في المسار المحدد مع إعادة المحاولة التلقائية
  */
-export async function downloadFile(url: string, destinationPath: string, retries = 2): Promise<void> {
+export async function downloadFile(url: string, destinationPath: string, retries = 1): Promise<void> {
   for (let attempt = 0; attempt <= retries; attempt++) {
+    const t0 = Date.now();
     try {
-      // مهلة صارمة حتى لا يتعلّق الطلب إذا توقف التحميل
-      const response = await fetch(url, { signal: AbortSignal.timeout(25000) } as any);
+      // مهلة قصيرة لكل محاولة: التحميل من تليجرام يجب أن يكون سريعاً، والتعلّق يعني مشكلة شبكة
+      const response = await fetch(url, { signal: AbortSignal.timeout(12000) } as any);
       if (!response.ok || !response.body) {
         throw new Error(`فشل تحميل الملف: ${response.status} ${response.statusText}`);
       }
@@ -42,10 +43,12 @@ export async function downloadFile(url: string, destinationPath: string, retries
       const nodeStream = Readable.fromWeb(response.body as any);
       const fileWriteStream = fs.createWriteStream(destinationPath);
       await pipeline(nodeStream, fileWriteStream);
+      console.log(`⬇️ [download] ok attempt=${attempt + 1} in ${Date.now() - t0}ms`);
       return;
-    } catch (err) {
+    } catch (err: any) {
+      console.warn(`⬇️ [download] attempt=${attempt + 1} failed after ${Date.now() - t0}ms: ${err?.message || err}`);
       if (attempt === retries) throw err;
-      await new Promise(r => setTimeout(r, 600));
+      await new Promise(r => setTimeout(r, 500));
     }
   }
 }
