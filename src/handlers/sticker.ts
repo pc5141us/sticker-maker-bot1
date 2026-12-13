@@ -116,10 +116,12 @@ export async function handleSingleSticker(ctx: Context) {
       }
 
       tConverted = Date.now();
+      console.log(`🎨 [sticker] convert done in ${tConverted - (tDownloaded || tStart)}ms type=${type}`);
       const stats = await fs.stat(outputPath);
       const sizeStr = formatBytes(stats.size);
       const typeLabel = type === 'static' ? 'ثابت' : type === 'video' ? 'فيديو متحرك' : 'متحرك TGS';
 
+      console.log(`📤 [sticker] sending document (${stats.size} bytes)…`);
       await ctx.replyWithDocument(
         { source: outputPath, filename: `sticker_wa_${sticker.emoji || 'stk'}.webp` },
         {
