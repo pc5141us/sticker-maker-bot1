@@ -9,7 +9,13 @@ export interface BotUser {
   joinedAt: string;
   lastActive: string;
   isBlocked?: boolean;
+  conversions?: number;
 }
+
+// تخزين دائم على Redis (Upstash عبر Vercel KV) — يبقى بعد كل نشر
+const REDIS_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
+const REDIS_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
+const USERS_KEY = 'stickerbot:users';
 
 class UserDatabase {
   private users: Map<number, BotUser> = new Map();
@@ -17,6 +23,10 @@ class UserDatabase {
   private saveTimeout: NodeJS.Timeout | null = null;
 
   private lastSyncTime = 0;
+
+  private hydrated = false;
+  private hydrating: Promise<void> | null = null;
+  private pending: Promise<any>[] = [];
 
   constructor() {
     const dataDir = process.env.VERCEL ? '/tmp/data' : path.resolve(process.cwd(), 'data');
@@ -59,7 +69,104 @@ class UserDatabase {
       }
     }
 
-    console.log(`📦 تم تحميل ${this.users.size} مستخدم من قاعدة البيانات.`);
+    console.log(`📦 تم تحميل ${this.users.size} مستخدم من الملف المحلي.`);
+  }
+
+  /** هل التخزين الدائم مفعّل؟ */
+  public get storageMode(): string {
+    return REDIS_URL && REDIS_TOKEN ? 'redis' : 'file';
+  }
+
+  /** أمر واحد إلى Redis عبر REST (Upstash) */
+  private async redis(command: any[]): Promise<any> {
+    if (!REDIS_URL || !REDIS_TOKEN) return null;
+    try {
+      const res = await fetch(REDIS_URL, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${REDIS_TOKEN}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(command)
+      });
+      const json: any = await res.json();
+      if (json && json.error) {
+        console.warn('⚠️ Redis:', json.error);
+        return null;
+      }
+      return json ? json.result : null;
+    } catch (e: any) {
+      console.warn('⚠️ Redis غير متاح:', e.message);
+      return null;
+    }
+  }
+
+  /**
+   * تحميل المستخدمين من Redis مرة واحدة لكل تشغيل.
+   * إذا كانت قاعدة Redis فارغة نرفع إليها المستخدمين الموجودين في الملف (ترحيل أول مرة).
+   */
+  public async hydrate(): Promise<void> {
+    if (this.hydrated) return;
+    if (this.hydrating) return this.hydrating;
+
+    this.hydrating = (async () => {
+      if (!REDIS_URL || !REDIS_TOKEN) {
+        this.hydrated = true;
+        return;
+      }
+
+      const flat = await this.redis(['HGETALL', USERS_KEY]);
+      if (Array.isArray(flat) && flat.length > 0) {
+        let loaded = 0;
+        for (let i = 0; i < flat.length; i += 2) {
+          try {
+            const u: BotUser = JSON.parse(flat[i + 1]);
+            if (u && u.id) {
+              this.users.set(u.id, u);
+              loaded++;
+            }
+          } catch (_) {}
+        }
+        console.log(`☁️ تم تحميل ${loaded} مستخدم من Redis.`);
+      } else {
+        // ترحيل أول مرة: رفع محتوى users.json إلى Redis
+        const seed = Array.from(this.users.values());
+        if (seed.length > 0) {
+          const cmd: any[] = ['HSET', USERS_KEY];
+          for (const u of seed) {
+            cmd.push(String(u.id), JSON.stringify(u));
+          }
+          await this.redis(cmd);
+          console.log(`☁️ تم ترحيل ${seed.length} مستخدم إلى Redis.`);
+        } else {
+          console.log('☁️ قاعدة Redis فارغة ولا يوجد مستخدمون للترحيل.');
+        }
+      }
+
+      this.hydrated = true;
+    })();
+
+    try {
+      await this.hydrating;
+    } finally {
+      this.hydrating = null;
+    }
+  }
+
+  /** حفظ مستخدم واحد في Redis (يُنفَّذ مع flush قبل انتهاء الطلب) */
+  public persistUser(user: BotUser): void {
+    if (!REDIS_URL || !REDIS_TOKEN) return;
+    this.pending.push(
+      this.redis(['HSET', USERS_KEY, String(user.id), JSON.stringify(user)]).catch(() => null)
+    );
+  }
+
+  /** انتظار كل عمليات الحفظ المعلّقة */
+  public async flush(): Promise<void> {
+    if (this.pending.length === 0) return;
+    const jobs = this.pending;
+    this.pending = [];
+    await Promise.allSettled(jobs);
   }
 
   private scheduleSave() {
@@ -126,7 +233,8 @@ class UserDatabase {
               lastName: u.lastName,
               joinedAt: u.joinedAt || new Date().toISOString(),
               lastActive: u.lastActive || new Date().toISOString(),
-              isBlocked: !!u.isBlocked
+              isBlocked: !!u.isBlocked,
+              conversions: u.conversions || 0
             });
             updatedCount++;
           } else {
@@ -149,6 +257,7 @@ class UserDatabase {
         if (updatedCount > 0) {
           console.log(`☁️ تمت مزامنة وتحديث ${updatedCount} مستخدم! (الإجمالي: ${this.users.size})`);
           this.saveImmediate();
+          for (const u of this.users.values()) this.persistUser(u);
         }
       }
     } catch (e: any) {
@@ -163,6 +272,7 @@ class UserDatabase {
     try {
       this.lastSyncTime = Date.now();
       this.saveImmediate();
+      await this.flush();
       return true;
     } catch (e: any) {
       console.warn('⚠️ فشل حفظ بيانات المستخدمين:', e.message);
@@ -192,17 +302,21 @@ class UserDatabase {
         lastName: data.lastName,
         joinedAt: now,
         lastActive: now,
-        isBlocked: false
+        isBlocked: false,
+        conversions: 0
       };
       this.users.set(data.id, user);
       this.saveImmediate(); // حفظ فوري للمستخدمين الجدد
+      this.persistUser(user);
     } else {
       // تحديث البيانات وآخر ظهور
       user.firstName = data.firstName || user.firstName;
       user.lastName = data.lastName;
       user.username = data.username;
       user.lastActive = now;
+      if (typeof user.conversions !== 'number') user.conversions = 0;
       this.scheduleSave();
+      this.persistUser(user);
     }
 
     return {
@@ -210,6 +324,15 @@ class UserDatabase {
       totalCount: this.users.size,
       user
     };
+  }
+
+  /** زيادة عدّاد التحويلات الناجحة لمستخدم */
+  public incrementConversions(id: number): number {
+    const u = this.users.get(id);
+    if (!u) return 0;
+    u.conversions = (u.conversions || 0) + 1;
+    this.persistUser(u);
+    return u.conversions;
   }
 
   public getUser(id: number): BotUser | undefined {
@@ -233,6 +356,7 @@ class UserDatabase {
     if (u) {
       u.isBlocked = true;
       this.saveImmediate();
+      this.persistUser(u);
       return true;
     }
     return false;
@@ -243,6 +367,7 @@ class UserDatabase {
     if (u) {
       u.isBlocked = false;
       this.saveImmediate();
+      this.persistUser(u);
       return true;
     }
     return false;
@@ -258,12 +383,14 @@ class UserDatabase {
 
     const activeToday = all.filter(u => new Date(u.lastActive) >= todayStart).length;
     const newToday = all.filter(u => new Date(u.joinedAt) >= todayStart).length;
+    const totalConversions = all.reduce((sum, u) => sum + (u.conversions || 0), 0);
 
     return {
       totalUsers,
       blockedUsers,
       activeToday,
-      newToday
+      newToday,
+      totalConversions
     };
   }
 

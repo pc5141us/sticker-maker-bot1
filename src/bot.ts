@@ -13,6 +13,7 @@ import {
   getAdminDashboardKeyboard
 } from './utils/keyboard.js';
 import { handleSingleSticker } from './handlers/sticker.js';
+import { handleAnimatedMedia } from './handlers/media.js';
 import { handlePackConversion } from './handlers/pack.js';
 import {
   isAdmin,
@@ -79,6 +80,8 @@ export function createBot(): Telegraf {
 
   // 1. تسجيل كل مستخدم وحفظه في السحابة وإشعار الأدمن فوراً بالدخول الجديد مع زر للمراسلة
   bot.use(async (ctx, next) => {
+    // تحميل المستخدمين من التخزين الدائم (Redis) مرة واحدة لكل تشغيل
+    await db.hydrate();
     if (ctx.from) {
       const { isNew, totalCount, user } = db.recordUser({
         id: ctx.from.id,
@@ -116,11 +119,17 @@ export function createBot(): Telegraf {
         if (ctx.message) {
           await ctx.reply('⛔ <b>عذراً، تم حظرك من استخدام البوت من قبل إدارة النظام.</b>', { parse_mode: 'HTML' });
         }
+        await db.flush();
         return;
       }
     }
 
-    return next();
+    try {
+      return await next();
+    } finally {
+      // التأكد من وصول الحفظ إلى Redis قبل انتهاء الطلب على Vercel
+      await db.flush();
+    }
   });
 
   // 2. اعتراض رسائل الأدمن أثناء جلسات الإذاعة، أو تحديد ID، أو كتابة رسالة لمستخدم، أو الحظر
@@ -379,6 +388,10 @@ export function createBot(): Telegraf {
   });
 
   bot.on(message('sticker'), handleSingleSticker);
+
+  // 15. الصور المتحركة (GIF / APNG / WebP متحرك) وفيديو GIF الذي يحوّله تليجرام إلى MP4
+  bot.on(message('animation'), handleAnimatedMedia);
+  bot.on(message('document'), handleAnimatedMedia);
 
   // =================== أزرار الكيبورد السفلية (Reply Keyboard) ===================
   // 1. أزرار تحميل التطبيق

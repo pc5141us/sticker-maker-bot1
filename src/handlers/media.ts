@@ -1,0 +1,106 @@
+import { Context } from 'telegraf';
+import path from 'path';
+import fs from 'fs/promises';
+import sharp from 'sharp';
+import { config } from '../config.js';
+import { ensureDir, removeDir, formatBytes, escapeHtml } from '../utils/helpers.js';
+import { getFileDownloadUrl, downloadFile } from '../services/telegram.js';
+import { convertStaticSticker, convertVideoSticker } from '../services/converter.js';
+import { db } from '../services/db.js';
+
+/**
+ * استقبال الصور المتحركة (GIF / APNG / WebP متحرك) أو فيديو GIF الذي يحوّله تليجرام إلى MP4،
+ * وتحويلها إلى استكر متحرك متوافق مع واتساب (512×512، حتى 3 ثوانٍ، أقل من 500 كيلوبايت).
+ */
+export async function handleAnimatedMedia(ctx: Context) {
+  const msg: any = (ctx as any).message;
+  if (!msg) return;
+
+  const media: any = msg.animation || msg.document;
+  if (!media) return;
+
+  const mime: string = (media.mime_type || '').toLowerCase();
+  const fileName: string = (media.file_name || '').toLowerCase();
+
+  const isGif = mime === 'image/gif' || fileName.endsWith('.gif');
+  const isApng = mime === 'image/apng' || fileName.endsWith('.apng');
+  const isWebp = mime === 'image/webp' || fileName.endsWith('.webp');
+  // تليجرام يحوّل صور GIF إلى فيديو MP4 ويضعها في animation
+  const isTelegramAnimation = !!msg.animation && mime.startsWith('video/');
+
+  if (!isGif && !isApng && !isWebp && !isTelegramAnimation) return;
+
+  const replyToMessageId = msg.message_id;
+  const statusMsg = await ctx.reply('⏳ جاري تحويل الصورة المتحركة إلى استكر واتساب…', {
+    reply_parameters: replyToMessageId ? { message_id: replyToMessageId } : undefined,
+    reply_to_message_id: replyToMessageId
+  } as any).catch(() => null);
+
+  const sessionId = `anim_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const sessionDir = path.join(config.tempDir, sessionId);
+
+  try {
+    await ensureDir(sessionDir);
+
+    let ext = '.gif';
+    if (isApng) ext = '.apng';
+    else if (isWebp) ext = '.webp';
+    else if (isTelegramAnimation) ext = '.mp4';
+
+    const inputPath = path.join(sessionDir, `input${ext}`);
+    const outputPath = path.join(sessionDir, 'whatsapp_sticker.webp');
+
+    const downloadUrl = await getFileDownloadUrl(ctx.telegram as any, media.file_id);
+    await downloadFile(downloadUrl, inputPath);
+
+    let animated = true;
+    if (isWebp) {
+      try {
+        const meta = await sharp(inputPath, { animated: true }).metadata();
+        if ((meta.pages || 1) <= 1) animated = false;
+      } catch (_) {}
+    }
+
+    if (animated) {
+      await convertVideoSticker(inputPath, outputPath);
+    } else {
+      await convertStaticSticker(inputPath, outputPath);
+    }
+
+    const stats = await fs.stat(outputPath);
+    const sizeStr = formatBytes(stats.size);
+
+    await ctx.replyWithDocument(
+      { source: outputPath, filename: 'sticker_wa_anim.webp' },
+      {
+        reply_parameters: replyToMessageId ? { message_id: replyToMessageId } : undefined,
+        reply_to_message_id: replyToMessageId,
+        caption:
+          `✅ <b>تم تحويل الصورة المتحركة إلى استكر واتساب!</b>\n\n` +
+          `• <b>النوع:</b> ${animated ? 'متحرك' : 'ثابت'}\n` +
+          `• <b>المقاس:</b> 512×512 بكسل\n` +
+          `• <b>الحجم:</b> ${sizeStr} (متوافق مع واتساب)\n\n` +
+          `💡 احفظ الملف وأضفه إلى واتساب مباشرة.`,
+        parse_mode: 'HTML'
+      } as any
+    );
+
+    if (ctx.from) db.incrementConversions(ctx.from.id);
+
+    if (statusMsg) {
+      await ctx.telegram.deleteMessage(ctx.chat!.id, (statusMsg as any).message_id).catch(() => {});
+    }
+  } catch (error: any) {
+    console.error('خطأ في تحويل الصورة المتحركة:', error);
+    const text = `❌ عذراً، تعذر تحويل الصورة المتحركة:\n${escapeHtml(error.message || 'خطأ غير معروف')}`;
+    if (statusMsg) {
+      await ctx.telegram
+        .editMessageText(ctx.chat!.id, (statusMsg as any).message_id, undefined, text, { parse_mode: 'HTML' })
+        .catch(() => {});
+    } else {
+      await ctx.reply(text, { parse_mode: 'HTML' }).catch(() => {});
+    }
+  } finally {
+    await removeDir(sessionDir);
+  }
+}

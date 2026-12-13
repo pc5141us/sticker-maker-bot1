@@ -6,6 +6,7 @@ import { ensureDir, removeDir, formatBytes, escapeHtml } from '../utils/helpers.
 import { getFileDownloadUrl, downloadFile } from '../services/telegram.js';
 import { convertSticker, convertStaticSticker, StickerType } from '../services/converter.js';
 import { tgsEngine } from '../services/tgs-engine.js';
+import { db } from '../services/db.js';
 import { handlePackConversion } from './pack.js';
 
 export async function handleSingleSticker(ctx: Context) {
@@ -121,6 +122,8 @@ export async function handleSingleSticker(ctx: Context) {
           parse_mode: 'HTML'
         } as any
       );
+
+      if (ctx.from) db.incrementConversions(ctx.from.id);
 
       await ctx.telegram.deleteMessage(ctx.chat!.id, statusMsg.message_id).catch(() => {});
 

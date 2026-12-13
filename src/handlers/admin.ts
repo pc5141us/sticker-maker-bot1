@@ -450,11 +450,12 @@ export async function handleAdminMessageInterception(ctx: Context): Promise<bool
   }
 
   // 6. التحقق من أزرار الإلغاء أو الرجوع
+  // أزرار الإلغاء فقط. زر «العودة للقائمة الرئيسية» يمر إلى معالجه في bot.ts
+  // حتى يعود المستخدم/الأدمن إلى القائمة الرئيسية فعلاً بدل البقاء في لوحة التحكم.
   const cancelKeywords = [
     '❌ إلغاء', '❌ إلغاء العملية', '❌ إلغاء المراسلة', '❌ إلغاء الإذاعة',
     '❌ إلغاء الحظر', '❌ إلغاء فك الحظر', 'إلغاء', '/cancel', 'cancel',
-    '🔙 رجوع', 'رجوع', '🔙 العودة', 'عودة', 'الرئيسية',
-    '🔙 العودة للقائمة الرئيسية', '🔙 القائمة الرئيسية', 'القائمة الرئيسية', 'خروج'
+    '🔙 رجوع', 'رجوع', '🔙 العودة', 'عودة'
   ];
 
   if (cancelKeywords.some(k => text === k || text.startsWith(k))) {
@@ -744,7 +745,8 @@ export async function handleListUsers(ctx: Context) {
     const u = recent[i];
     const username = u.username ? `@${u.username}` : 'بدون معرف';
     const status = u.isBlocked ? '⛔ محظور' : '🟢 نشط';
-    msg += `${i + 1}. <b>${escapeHtml(u.firstName)}</b> (${username})\n   • ID: <code>${u.id}</code> [${status}]\n`;
+    const conv = u.conversions || 0;
+    msg += `${i + 1}. <b>${escapeHtml(u.firstName)}</b> (${username})\n   • ID: <code>${u.id}</code> [${status}] • تحويلات: ${conv}\n`;
   }
 
   msg += `\n💡 <i>يمكنك مراسلة أو حظر أي مستخدم مباشرة باستخدام أزرار لوحة المفاتيح بالأسفل.</i>`;
