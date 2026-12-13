@@ -50,10 +50,11 @@ export async function handleSingleSticker(ctx: Context) {
   }
 
   // 2. إذا كان الاستكر منفرداً ولا ينتمي لأي حزمة (معالجة غير معطلة Non-blocking)
-  const statusMsg = await ctx.reply('⏳ جاري تحميل ومعالجة الاستكر بمقاييس واتساب (512×512)...', {
+  // إرسال رسالة الحالة بدون انتظار حتى لا تضيف زمن شبكة قبل بدء التحميل
+  const statusPromise = ctx.reply('⏳ جاري تحميل ومعالجة الاستكر بمقاييس واتساب (512×512)...', {
     reply_parameters: replyToMessageId ? { message_id: replyToMessageId } : undefined,
     reply_to_message_id: replyToMessageId
-  } as any);
+  } as any).catch(() => null);
 
   // تشغيل المعالجة (مباشرة على Vercel أو في الخلفية على السيرفرات الدائمة)
   const processSticker = async () => {
@@ -139,16 +140,20 @@ export async function handleSingleSticker(ctx: Context) {
         `upload=${tUploaded - tConverted}ms total=${tUploaded - tStart}ms size=${stats.size}`
       );
 
-      await ctx.telegram.deleteMessage(ctx.chat!.id, statusMsg.message_id).catch(() => {});
+      const statusMsg = await statusPromise;
+      if (statusMsg) await ctx.telegram.deleteMessage(ctx.chat!.id, (statusMsg as any).message_id).catch(() => {});
 
     } catch (error: any) {
       console.error('خطأ في معالجة الاستكر:', error);
-      await ctx.telegram.editMessageText(
-        ctx.chat!.id,
-        statusMsg.message_id,
-        undefined,
-        `❌ عذراً، حدث خطأ أثناء معالجة الاستكر:\n${error.message || 'خطأ غير معروف'}`
-      ).catch(() => {});
+      const statusMsg = await statusPromise;
+      if (statusMsg) {
+        await ctx.telegram.editMessageText(
+          ctx.chat!.id,
+          (statusMsg as any).message_id,
+          undefined,
+          `❌ عذراً، حدث خطأ أثناء معالجة الاستكر:\n${error.message || 'خطأ غير معروف'}`
+        ).catch(() => {});
+      }
     } finally {
       await removeDir(sessionDir);
     }

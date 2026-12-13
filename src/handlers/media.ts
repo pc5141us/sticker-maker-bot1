@@ -36,7 +36,8 @@ export async function handleAnimatedMedia(ctx: Context) {
   let tConverted = 0;
 
   const replyToMessageId = msg.message_id;
-  const statusMsg = await ctx.reply('⏳ جاري تحويل الصورة المتحركة إلى استكر واتساب…', {
+  // بدون انتظار: لا نضيّع زمن شبكة قبل بدء التحميل
+  const statusPromise = ctx.reply('⏳ جاري تحويل الصورة المتحركة إلى استكر واتساب…', {
     reply_parameters: replyToMessageId ? { message_id: replyToMessageId } : undefined,
     reply_to_message_id: replyToMessageId
   } as any).catch(() => null);
@@ -104,12 +105,14 @@ export async function handleAnimatedMedia(ctx: Context) {
       `total=${tUploaded - tStart}ms size=${stats.size}`
     );
 
+    const statusMsg = await statusPromise;
     if (statusMsg) {
       await ctx.telegram.deleteMessage(ctx.chat!.id, (statusMsg as any).message_id).catch(() => {});
     }
   } catch (error: any) {
     console.error('خطأ في تحويل الصورة المتحركة:', error);
     const text = `❌ عذراً، تعذر تحويل الصورة المتحركة:\n${escapeHtml(error.message || 'خطأ غير معروف')}`;
+    const statusMsg = await statusPromise;
     if (statusMsg) {
       await ctx.telegram
         .editMessageText(ctx.chat!.id, (statusMsg as any).message_id, undefined, text, { parse_mode: 'HTML' })
