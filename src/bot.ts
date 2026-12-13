@@ -1,8 +1,10 @@
 import { Telegraf, Markup } from 'telegraf';
 import { message } from 'telegraf/filters';
 import https from 'https';
+import path from 'path';
 import { config } from './config.js';
 import { db } from './services/db.js';
+import { sendDocumentFromFile } from './services/telegram.js';
 import { handleStart, handleHelp, handleApp, sendAppApk, handleHowToUse, handleBotStatus } from './handlers/commands.js';
 import {
   getMainKeyboard,
@@ -80,6 +82,33 @@ export function createBot(): Telegraf {
     }
     return (originalCallApi as any)(method, data, abortController);
   };
+
+  // اعتراض إرسال الملفات: Telegraf يرفع عبر node-fetch، وعلى Vercel يبدأ الرفع
+  // ثم لا يعود أبداً. نرفع الملفات المحلية بأنفسنا عبر fetch القياسي مع مهلة صريحة.
+  bot.use(async (ctx, next) => {
+    const originalReplyWithDocument = ctx.replyWithDocument.bind(ctx);
+    (ctx as any).replyWithDocument = async (doc: any, extra: any = {}) => {
+      const source = typeof doc === 'string' ? doc : doc?.source;
+      if (typeof source !== 'string' || /^https?:\/\//i.test(source)) {
+        return originalReplyWithDocument(doc, extra);
+      }
+      const filename = (typeof doc === 'object' && doc?.filename) || path.basename(source);
+      const replyToMessageId = extra?.reply_parameters?.message_id ?? extra?.reply_to_message_id;
+      console.log(`📤 [upload] intercept ${filename} -> sendDocument (chat=${ctx.chat?.id})`);
+      return sendDocumentFromFile({
+        token: config.botToken,
+        chatId: ctx.chat?.id as any,
+        filePath: source,
+        filename,
+        caption: extra?.caption,
+        parseMode: extra?.parse_mode,
+        replyToMessageId,
+        replyMarkup: extra?.reply_markup,
+        timeoutMs: 22000
+      });
+    };
+    return next();
+  });
 
   // 1. تسجيل كل مستخدم وحفظه في السحابة وإشعار الأدمن فوراً بالدخول الجديد مع زر للمراسلة
   bot.use(async (ctx, next) => {

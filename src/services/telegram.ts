@@ -65,3 +65,70 @@ export async function getStickerSet(tg: any, name: string) {
     throw new Error(`تعذر العثور على حزمة الاستكرات باسم: "${name}". تأكد من صحة الرابط أو الاسم.`);
   }
 }
+
+/**
+ * إرسال ملف محلي عبر sendDocument مباشرة باستخدام fetch القياسي (undici).
+ *
+ * السبب: Telegraf يرفع الملفات عبر node-fetch، وعلى Vercel لوحظ أن الرفع
+ * يبدأ ثم لا يعود أبداً (لا نجاح ولا خطأ) حتى تنتهي المهلة. بناء
+ * multipart/form-data بأنفسنا مع مهلة صريحة يتجاوز المشكلة.
+ */
+export interface SendDocumentParams {
+  token: string;
+  chatId: number | string;
+  filePath: string;
+  filename: string;
+  caption?: string;
+  parseMode?: 'HTML';
+  replyToMessageId?: number;
+  replyMarkup?: any;
+  timeoutMs?: number;
+}
+
+export async function sendDocumentFromFile(params: SendDocumentParams): Promise<any> {
+  const {
+    token, chatId, filePath, filename, caption, parseMode,
+    replyToMessageId, replyMarkup, timeoutMs = 20000
+  } = params;
+
+  const t0 = Date.now();
+  const buffer = await fs.promises.readFile(filePath);
+
+  const form = new FormData();
+  form.append('chat_id', String(chatId));
+  form.append(
+    'document',
+    new Blob([new Uint8Array(buffer)], { type: 'application/octet-stream' }),
+    filename
+  );
+  if (caption) form.append('caption', caption);
+  if (parseMode) form.append('parse_mode', parseMode);
+  if (replyToMessageId) {
+    form.append('reply_parameters', JSON.stringify({
+      message_id: replyToMessageId,
+      allow_sending_without_reply: true
+    }));
+  }
+  if (replyMarkup) {
+    form.append('reply_markup', JSON.stringify(replyMarkup.reply_markup ?? replyMarkup));
+  }
+
+  const url = `https://api.telegram.org/bot${token}/sendDocument`;
+  const res = await fetch(url, {
+    method: 'POST',
+    body: form as any,
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  const text = await res.text();
+  console.log(
+    `📤 [sendDocument] bytes=${buffer.length} status=${res.status} in ${Date.now() - t0}ms ${text.slice(0, 160)}`
+  );
+  if (!res.ok) {
+    throw new Error(`فشل إرسال الملف إلى تليجرام (${res.status}): ${text.slice(0, 200)}`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
