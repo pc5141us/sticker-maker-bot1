@@ -28,7 +28,8 @@ export const config = {
   botToken: resolveBotToken(),
   adminId: parseInt(process.env.ADMIN_ID || '682572594', 10),
   tempDir: process.env.VERCEL ? '/tmp/tg-temp' : path.resolve(process.cwd(), process.env.TEMP_DIR || 'temp'),
-  maxPackStickers: parseInt(process.env.MAX_PACK_STICKERS || '300', 10),
+  // حد أقصى 60 استكراً لكل عملية توليد، تُقسَّم على حزم بحجم 30 (حد واتساب لكل حزمة)
+  maxPackStickers: parseInt(process.env.MAX_PACK_STICKERS || '60', 10),
   maxStaticSizeKb: parseInt(process.env.MAX_STATIC_SIZE_KB || '100', 10),
   maxAnimatedSizeKb: parseInt(process.env.MAX_ANIMATED_SIZE_KB || '500', 10),
 };
