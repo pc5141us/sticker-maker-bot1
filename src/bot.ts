@@ -39,12 +39,12 @@ let botInstance: Telegraf | null = null;
 // تعقب جلسات تواصل المستخدمين مع إدارة البوت
 const userContactSessions = new Set<number>();
 
-// وكيل HTTPS محسن فائق الاستجابة لمنع تجمد الاتصال
+// وكيل HTTPS بدون إعادة استخدام الاتصالات (keepAlive: false).
+// على Vercel تُعاد نفس نسخة الدالة للخدمة، والاتصالات المخزّنة تصبح ميتة
+// فتعلّق الطلبات والرفع بلا نهاية. اتصال جديد لكل طلب يحل ذلك، مع مهلة 20 ثانية.
 const httpsAgent = new https.Agent({
-  keepAlive: true,
-  keepAliveMsecs: 5000,
+  keepAlive: false,
   maxSockets: 50,
-  maxFreeSockets: 10,
   timeout: 20000
 });
 
@@ -61,7 +61,7 @@ export function createBot(): Telegraf {
   // لذلك نستخدم وكيل Telegraf الافتراضي لعمليات الرفع.
   const bot = new Telegraf(config.botToken, {
     telegram: {
-      agent: process.env.VERCEL ? undefined : httpsAgent
+      agent: httpsAgent
     },
     handlerTimeout: 900_000 // 15 دقيقة لمنع انتهاء المهلة في الحزم الكبيرة
   });
