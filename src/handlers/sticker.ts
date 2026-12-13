@@ -57,6 +57,10 @@ export async function handleSingleSticker(ctx: Context) {
 
   // تشغيل المعالجة (مباشرة على Vercel أو في الخلفية على السيرفرات الدائمة)
   const processSticker = async () => {
+    const tStart = Date.now();
+    const uptimeMs = Math.round(process.uptime() * 1000);
+    let tDownloaded = 0;
+    let tConverted = 0;
     const sessionId = `sticker_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const sessionDir = path.join(config.tempDir, sessionId);
 
@@ -92,6 +96,7 @@ export async function handleSingleSticker(ctx: Context) {
         try {
           const downloadUrl = await getFileDownloadUrl(ctx.telegram as any, sticker.file_id);
           await downloadFile(downloadUrl, inputPath);
+          tDownloaded = Date.now();
           await convertSticker(inputPath, outputPath, type);
         } catch (err: any) {
           if (thumb?.file_id) {
@@ -104,6 +109,7 @@ export async function handleSingleSticker(ctx: Context) {
         }
       }
 
+      tConverted = Date.now();
       const stats = await fs.stat(outputPath);
       const sizeStr = formatBytes(stats.size);
       const typeLabel = type === 'static' ? 'ثابت' : type === 'video' ? 'فيديو متحرك' : 'متحرك TGS';
@@ -124,6 +130,14 @@ export async function handleSingleSticker(ctx: Context) {
       );
 
       if (ctx.from) db.incrementConversions(ctx.from.id);
+
+      const tUploaded = Date.now();
+      const dl = tDownloaded ? tDownloaded - tStart : -1;
+      const cv = tConverted ? tConverted - (tDownloaded || tStart) : -1;
+      console.log(
+        `⏱️ [sticker] type=${type} cold=${uptimeMs}ms download=${dl}ms convert=${cv}ms ` +
+        `upload=${tUploaded - tConverted}ms total=${tUploaded - tStart}ms size=${stats.size}`
+      );
 
       await ctx.telegram.deleteMessage(ctx.chat!.id, statusMsg.message_id).catch(() => {});
 

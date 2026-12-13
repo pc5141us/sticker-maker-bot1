@@ -30,6 +30,11 @@ export async function handleAnimatedMedia(ctx: Context) {
 
   if (!isGif && !isApng && !isWebp && !isTelegramAnimation) return;
 
+  const tStart = Date.now();
+  const uptimeMs = Math.round(process.uptime() * 1000);
+  let tDownloaded = 0;
+  let tConverted = 0;
+
   const replyToMessageId = msg.message_id;
   const statusMsg = await ctx.reply('⏳ جاري تحويل الصورة المتحركة إلى استكر واتساب…', {
     reply_parameters: replyToMessageId ? { message_id: replyToMessageId } : undefined,
@@ -52,6 +57,7 @@ export async function handleAnimatedMedia(ctx: Context) {
 
     const downloadUrl = await getFileDownloadUrl(ctx.telegram as any, media.file_id);
     await downloadFile(downloadUrl, inputPath);
+    tDownloaded = Date.now();
 
     let animated = true;
     if (isWebp) {
@@ -70,6 +76,7 @@ export async function handleAnimatedMedia(ctx: Context) {
       await convertVideoSticker(inputPath, outputPath);
     }
 
+    tConverted = Date.now();
     const stats = await fs.stat(outputPath);
     const sizeStr = formatBytes(stats.size);
 
@@ -89,6 +96,13 @@ export async function handleAnimatedMedia(ctx: Context) {
     );
 
     if (ctx.from) db.incrementConversions(ctx.from.id);
+
+    const tUploaded = Date.now();
+    console.log(
+      `⏱️ [media] ext=${ext} cold=${uptimeMs}ms download=${tDownloaded - tStart}ms ` +
+      `convert=${tConverted - tDownloaded}ms upload=${tUploaded - tConverted}ms ` +
+      `total=${tUploaded - tStart}ms size=${stats.size}`
+    );
 
     if (statusMsg) {
       await ctx.telegram.deleteMessage(ctx.chat!.id, (statusMsg as any).message_id).catch(() => {});
