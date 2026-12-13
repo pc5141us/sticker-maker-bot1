@@ -457,7 +457,17 @@ export async function handleAdminMessageInterception(ctx: Context): Promise<bool
     '🔙 رجوع', 'رجوع', '🔙 العودة', 'عودة', 'الرئيسية', 'خروج'
   ];
 
-  if (backKeywords.some(k => text === k)) {
+  // مطابقة متسامحة: نحذف الرموز التعبيرية وعلامات التباين والمسافات الزائدة
+  const normalized = text
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}\u{2B00}-\u{2BFF}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const backWords = [
+    'العودة للقائمة الرئيسية', 'القائمة الرئيسية', 'رجوع', 'العودة', 'عودة', 'الرئيسية', 'خروج'
+  ];
+
+  if (backKeywords.some(k => text === k) || backWords.includes(normalized)) {
     clearAdminSession(ctx.from!.id);
     await ctx.reply('🔙 <b>تمت العودة للقائمة الرئيسية.</b>', {
       parse_mode: 'HTML',
