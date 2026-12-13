@@ -65,6 +65,7 @@ export function createBot(): Telegraf {
   });
 
   // مزامنة قاعدة المستخدمين السحابية من تليجرام في الخلفية لمنع فقدان أي مستخدم
+  console.log('🤖 [bot] createBot: syncing from Telegram…');
   db.syncFromTelegram(bot.telegram, config.adminId).catch(err => {
     console.warn('⚠️ تعذر المزامنة السحابية الأولية من تليجرام:', err.message);
   });

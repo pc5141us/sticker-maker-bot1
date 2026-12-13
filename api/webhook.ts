@@ -9,15 +9,21 @@ import { db } from '../src/services/db.js';
  * وهو ما كان يسبب تكرار رسالة "جاري التحويل" بدون إنتاج الاستكر.
  */
 async function processUpdate(update: any) {
+  const t0 = Date.now();
+  const uid = update && (update.update_id ?? 'none');
+  console.log(`▶️ [webhook] start update=${uid} uptime=${Math.round(process.uptime() * 1000)}ms`);
   try {
     await ensureDir(config.tempDir);
     const bot = createBot();
+    console.log(`⚙️ [webhook] bot created in ${Date.now() - t0}ms`);
 
     await db.syncFromTelegram(bot.telegram, config.adminId).catch((err: any) => {
       console.warn('⚠️ خطأ مزامنة السحابة في Webhook:', err?.message);
     });
 
+    const tHandle = Date.now();
     await bot.handleUpdate(update);
+    console.log(`✅ [webhook] handleUpdate done in ${Date.now() - tHandle}ms (total ${Date.now() - t0}ms)`);
   } catch (error: any) {
     console.error('❌ خطأ في معالجة Webhook:', error?.message || error);
   }

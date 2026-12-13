@@ -115,7 +115,10 @@ class UserDatabase {
         return;
       }
 
+      const tH = Date.now();
+      console.log(`🔌 [db] hydrate: Redis HGETALL… (mode=${this.storageMode})`);
       const flat = await this.redis(['HGETALL', USERS_KEY]);
+      console.log(`🔌 [db] hydrate: HGETALL returned in ${Date.now() - tH}ms`);
       if (Array.isArray(flat) && flat.length > 0) {
         let loaded = 0;
         for (let i = 0; i < flat.length; i += 2) {
@@ -166,7 +169,9 @@ class UserDatabase {
     if (this.pending.length === 0) return;
     const jobs = this.pending;
     this.pending = [];
+    const tF = Date.now();
     await Promise.allSettled(jobs);
+    console.log(`💾 [db] flush: ${jobs.length} write(s) in ${Date.now() - tF}ms`);
   }
 
   private scheduleSave() {
