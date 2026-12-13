@@ -6,6 +6,7 @@ import { getFileDownloadUrl, downloadFile, getStickerSet } from '../services/tel
 import { convertSticker, convertStaticSticker, StickerType } from '../services/converter.js';
 import { tgsEngine } from '../services/tgs-engine.js';
 import { packageStickers } from '../services/packager.js';
+import { db } from '../services/db.js';
 import { taskManager } from '../services/task-manager.js';
 import { getMainKeyboard } from '../utils/keyboard.js';
 import fs from 'fs/promises';
@@ -236,6 +237,9 @@ export async function handlePackConversion(ctx: Context, input: string, options?
           const stickerMentionHeader = options?.replyToMessageId
             ? `📌 <b>رداً على الاستكر المرسل:</b> ${stickerEmojiText}<code>${escapeHtml(stickerSet.title)}</code>\n`
             : `📦 <b>الحزمة الأصلية:</b> ${stickerEmojiText}<code>${escapeHtml(stickerSet.title)}</code>\n`;
+
+          // عدّ الحزمة كتحويل واحد في إحصائيات المستخدم
+          if (ctx.from) db.incrementConversions(ctx.from.id);
 
           await ctx.replyWithDocument(
             {
