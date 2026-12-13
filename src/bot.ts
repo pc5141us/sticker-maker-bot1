@@ -86,8 +86,27 @@ export function createBot(): Telegraf {
   // اعتراض إرسال الملفات: Telegraf يرفع عبر node-fetch، وعلى Vercel يبدأ الرفع
   // ثم لا يعود أبداً. نرفع الملفات المحلية بأنفسنا عبر fetch القياسي مع مهلة صريحة.
   bot.use(async (ctx, next) => {
+    // الرد على رسالة محذوفة يرمي 400 ويتوقف كل التحويل، لذا نسمح بالإرسال بدون رد.
+    const normalizeReply = (extra: any) => {
+      if (!extra) return extra;
+      const target = extra.reply_parameters?.message_id ?? extra.reply_to_message_id;
+      if (!target) return extra;
+      const { reply_to_message_id, ...rest } = extra;
+      return {
+        ...rest,
+        reply_parameters: {
+          ...(extra.reply_parameters || {}),
+          message_id: target,
+          allow_sending_without_reply: true
+        }
+      };
+    };
+    const originalReply = ctx.reply.bind(ctx);
+    (ctx as any).reply = (text: any, extra: any = {}) => originalReply(text, normalizeReply(extra));
+
     const originalReplyWithDocument = ctx.replyWithDocument.bind(ctx);
-    (ctx as any).replyWithDocument = async (doc: any, extra: any = {}) => {
+    (ctx as any).replyWithDocument = async (doc: any, rawExtra: any = {}) => {
+      const extra = normalizeReply(rawExtra);
       const source = typeof doc === 'string' ? doc : doc?.source;
       if (typeof source !== 'string' || /^https?:\/\//i.test(source)) {
         return originalReplyWithDocument(doc, extra);
