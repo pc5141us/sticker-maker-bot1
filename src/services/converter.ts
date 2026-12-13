@@ -114,6 +114,47 @@ export async function convertVideoSticker(inputPath: string, outputPath: string)
 }
 
 /**
+ * تحويل صورة WebP متحركة إلى استكر متحرك متوافق مع واتساب.
+ * ffmpeg لا يفك ترميز WebP المتحرك، لذلك نستخدم sharp مع animated: true،
+ * ونحدّ المدة إلى ~3 ثوانٍ (42 إطاراً بسرعة 14 إطار/ثانية) ونضبط الحجم تدريجياً.
+ */
+export async function convertAnimatedWebp(inputPath: string, outputPath: string): Promise<string> {
+  const meta = await sharp(inputPath, { animated: true }).metadata();
+  const totalPages = meta.pages || 1;
+  const pages = Math.min(totalPages, 42);
+
+  const ladder = [70, 55, 40, 30, 20];
+  let lastBuffer: Buffer | null = null;
+
+  for (const quality of ladder) {
+    const buffer = await sharp(inputPath, { animated: true, pages })
+      .resize(512, 512, {
+        fit: 'contain',
+        background: { r: 0, g: 0, b: 0, alpha: 0 }
+      })
+      .webp({ quality, effort: 1 })
+      .toBuffer();
+    lastBuffer = buffer;
+    if (buffer.length <= 480 * 1024) {
+      await fs.writeFile(outputPath, buffer);
+      return outputPath;
+    }
+  }
+
+  const buffer = await sharp(inputPath, { animated: true, pages })
+    .resize(384, 384, {
+      fit: 'contain',
+      background: { r: 0, g: 0, b: 0, alpha: 0 }
+    })
+    .extend({ top: 64, bottom: 64, left: 64, right: 64, background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .webp({ quality: 20, effort: 1 })
+    .toBuffer();
+
+  await fs.writeFile(outputPath, buffer.length < (lastBuffer?.length || Infinity) ? buffer : (lastBuffer as Buffer));
+  return outputPath;
+}
+
+/**
  * تحويل الاستكر المتحرك بصيغة TGS (Lottie vector) عبر محرك TgsEngine فائق السرعة
  */
 export async function convertTgsSticker(inputPath: string, outputPath: string): Promise<string> {

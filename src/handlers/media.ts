@@ -5,7 +5,7 @@ import sharp from 'sharp';
 import { config } from '../config.js';
 import { ensureDir, removeDir, formatBytes, escapeHtml } from '../utils/helpers.js';
 import { getFileDownloadUrl, downloadFile } from '../services/telegram.js';
-import { convertStaticSticker, convertVideoSticker } from '../services/converter.js';
+import { convertStaticSticker, convertVideoSticker, convertAnimatedWebp } from '../services/converter.js';
 import { db } from '../services/db.js';
 
 /**
@@ -61,10 +61,13 @@ export async function handleAnimatedMedia(ctx: Context) {
       } catch (_) {}
     }
 
-    if (animated) {
-      await convertVideoSticker(inputPath, outputPath);
-    } else {
+    if (!animated) {
       await convertStaticSticker(inputPath, outputPath);
+    } else if (isWebp) {
+      // ffmpeg لا يفك ترميز WebP المتحرك، لذا نستخدم sharp
+      await convertAnimatedWebp(inputPath, outputPath);
+    } else {
+      await convertVideoSticker(inputPath, outputPath);
     }
 
     const stats = await fs.stat(outputPath);
