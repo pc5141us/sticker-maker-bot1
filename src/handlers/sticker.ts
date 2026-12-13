@@ -122,7 +122,12 @@ export async function handleSingleSticker(ctx: Context) {
       const typeLabel = type === 'static' ? 'ثابت' : type === 'video' ? 'فيديو متحرك' : 'متحرك TGS';
 
       console.log(`📤 [sticker] sending document (${stats.size} bytes)…`);
-      await ctx.replyWithDocument(
+      const sendOnce = (fn: () => Promise<any>) =>
+        Promise.race([
+          fn(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('انتهت مهلة إرسال الاستكر (25 ثانية)')), 25000))
+        ]);
+      await sendOnce(() => ctx.replyWithDocument(
         { source: outputPath, filename: `sticker_wa_${sticker.emoji || 'stk'}.webp` },
         {
           reply_parameters: replyToMessageId ? { message_id: replyToMessageId } : undefined,
@@ -135,7 +140,7 @@ export async function handleSingleSticker(ctx: Context) {
             `💡 يمكنك حفظ الملف واستخدامه مباشرة في واتساب.`,
           parse_mode: 'HTML'
         } as any
-      );
+      ));
 
       if (ctx.from) db.incrementConversions(ctx.from.id);
 

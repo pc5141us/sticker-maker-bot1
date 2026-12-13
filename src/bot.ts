@@ -57,9 +57,11 @@ export function createBot(): Telegraf {
     throw new Error('لم يتم العثور على BOT_TOKEN في المتغيرات البيئية.');
   }
 
+  // ملاحظة: وكيل https المخصص (keepAlive) كان يعلّق رفع الملفات على Vercel،
+  // لذلك نستخدم وكيل Telegraf الافتراضي لعمليات الرفع.
   const bot = new Telegraf(config.botToken, {
     telegram: {
-      agent: httpsAgent
+      agent: process.env.VERCEL ? undefined : httpsAgent
     },
     handlerTimeout: 900_000 // 15 دقيقة لمنع انتهاء المهلة في الحزم الكبيرة
   });
