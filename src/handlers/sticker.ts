@@ -98,7 +98,12 @@ export async function handleSingleSticker(ctx: Context) {
           const downloadUrl = await getFileDownloadUrl(ctx.telegram as any, sticker.file_id);
           await downloadFile(downloadUrl, inputPath);
           tDownloaded = Date.now();
-          await convertSticker(inputPath, outputPath, type);
+          await Promise.race([
+            convertSticker(inputPath, outputPath, type),
+            new Promise((_, reject) =>
+              setTimeout(() => reject(new Error('انتهت مهلة التحويل (40 ثانية)')), 40000)
+            )
+          ]);
         } catch (err: any) {
           if (thumb?.file_id) {
             const thumbUrl = await getFileDownloadUrl(ctx.telegram as any, thumb.file_id);

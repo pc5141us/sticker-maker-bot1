@@ -3,6 +3,26 @@ import { ensureDir } from '../src/utils/helpers.js';
 import { config } from '../src/config.js';
 import { db } from '../src/services/db.js';
 
+/**
+ * معالجة التحديث كاملاً (قد تستغرق وقتاً في التحويل).
+ * تُنفَّذ بعد الرد على تليجرام حتى لا يعيد إرسال نفس التحديث إذا طال الوقت،
+ * وهو ما كان يسبب تكرار رسالة "جاري التحويل" بدون إنتاج الاستكر.
+ */
+async function processUpdate(update: any) {
+  try {
+    await ensureDir(config.tempDir);
+    const bot = createBot();
+
+    await db.syncFromTelegram(bot.telegram, config.adminId).catch((err: any) => {
+      console.warn('⚠️ خطأ مزامنة السحابة في Webhook:', err?.message);
+    });
+
+    await bot.handleUpdate(update);
+  } catch (error: any) {
+    console.error('❌ خطأ في معالجة Webhook:', error?.message || error);
+  }
+}
+
 export default async function handler(req: any, res: any) {
   // للتحقق من أن الرابط يعمل في المتصفح
   if (req.method === 'GET') {
@@ -10,23 +30,22 @@ export default async function handler(req: any, res: any) {
   }
 
   if (req.method === 'POST') {
-    try {
-      await ensureDir(config.tempDir);
-      const bot = createBot();
-      
-      // مزامنة حالة المستخدمين وقائمة الحظر من السحابة قبل معالجة الرسالة
-      await db.syncFromTelegram(bot.telegram, config.adminId).catch((err) => {
-        console.warn('⚠️ خطأ مزامنة السحابة في Webhook:', err.message);
-      });
+    const update = req.body;
 
-      // استقبال ومعالجة التحديث القادم من تليجرام
-      await bot.handleUpdate(req.body);
-      return res.status(200).json({ ok: true });
-    } catch (error: any) {
-      console.error('❌ خطأ في معالجة Webhook:', error);
-      // نرجع 200 لتليجرام حتى لا يكرر إرسال الرسالة المتعطلة مراراً
-      return res.status(200).json({ ok: false, error: error.message });
-    }
+    // 1) الرد على تليجرام فوراً: أي تأخير هنا يجعل تليجرام يعيد إرسال نفس التحديث
+    res.status(200).json({ ok: true });
+
+    // 2) إكمال المعالجة في الخلفية مع إبقاء الدالة حيّة حتى تنتهي
+    const work = processUpdate(update);
+    try {
+      const vercelFunctions: any = await import('@vercel/functions').catch(() => null);
+      if (vercelFunctions && typeof vercelFunctions.waitUntil === 'function') {
+        vercelFunctions.waitUntil(work);
+        return;
+      }
+    } catch (_) {}
+    await work;
+    return;
   }
 
   return res.status(405).send('Method Not Allowed');

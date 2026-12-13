@@ -33,7 +33,8 @@ export async function getFileDownloadUrl(tg: any, fileId: string, retries = 2): 
 export async function downloadFile(url: string, destinationPath: string, retries = 2): Promise<void> {
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const response = await fetch(url);
+      // مهلة صارمة حتى لا يتعلّق الطلب إذا توقف التحميل
+      const response = await fetch(url, { signal: AbortSignal.timeout(25000) } as any);
       if (!response.ok || !response.body) {
         throw new Error(`فشل تحميل الملف: ${response.status} ${response.statusText}`);
       }

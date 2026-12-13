@@ -28,7 +28,25 @@ export async function handleAnimatedMedia(ctx: Context) {
   // تليجرام يحوّل صور GIF إلى فيديو MP4 ويضعها في animation
   const isTelegramAnimation = !!msg.animation && mime.startsWith('video/');
 
+  console.log(
+    `🎬 [media] in kind=${msg.animation ? 'animation' : 'document'} mime=${mime || 'none'} ` +
+    `name=${fileName || 'none'} size=${media.file_size || 0}`
+  );
+
   if (!isGif && !isApng && !isWebp && !isTelegramAnimation) return;
+
+  // حد أقصى للحجم: الملفات الضخمة تفشل داخل مهلة Vercel (60 ثانية)
+  const sizeBytes = Number(media.file_size || 0);
+  if (sizeBytes > 12 * 1024 * 1024) {
+    await ctx
+      .reply(
+        `⚠️ <b>الملف كبير جداً (${formatBytes(sizeBytes)}).</b>\n` +
+        `الحد الأقصى للتحويل ${formatBytes(12 * 1024 * 1024)}. جرّب ملفاً أصغر أو أرسله كملصق (Sticker).`,
+        { parse_mode: 'HTML' }
+      )
+      .catch(() => {});
+    return;
+  }
 
   const tStart = Date.now();
   const uptimeMs = Math.round(process.uptime() * 1000);
@@ -68,13 +86,21 @@ export async function handleAnimatedMedia(ctx: Context) {
       } catch (_) {}
     }
 
+    const convertWithTimeout = async (fn: () => Promise<any>) =>
+      Promise.race([
+        fn(),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('انتهت مهلة التحويل (40 ثانية)')), 40000)
+        )
+      ]);
+
     if (!animated) {
-      await convertStaticSticker(inputPath, outputPath);
+      await convertWithTimeout(() => convertStaticSticker(inputPath, outputPath));
     } else if (isWebp) {
       // ffmpeg لا يفك ترميز WebP المتحرك، لذا نستخدم sharp
-      await convertAnimatedWebp(inputPath, outputPath);
+      await convertWithTimeout(() => convertAnimatedWebp(inputPath, outputPath));
     } else {
-      await convertVideoSticker(inputPath, outputPath);
+      await convertWithTimeout(() => convertVideoSticker(inputPath, outputPath));
     }
 
     tConverted = Date.now();
