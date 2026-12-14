@@ -111,6 +111,18 @@ export async function handleAnimatedMedia(ctx: Context) {
 
     tConverted = Date.now();
     const stats = await fs.stat(outputPath);
+    // تشخيص: هل الناتج متحرك فعلاً (صفحات + ANIM/ANMF) أم صورة ثابتة
+    try {
+      const outMeta = await sharp(outputPath, { animated: true }).metadata();
+      const outBuf = await fs.readFile(outputPath);
+      console.log(
+        `🔎 [media] out format=${outMeta.format} w=${outMeta.width} h=${outMeta.height} ` +
+        `pages=${outMeta.pages} ANIM=${outBuf.indexOf(Buffer.from('ANIM')) !== -1} ` +
+        `ANMF=${outBuf.indexOf(Buffer.from('ANMF')) !== -1} bytes=${outBuf.length}`
+      );
+    } catch (e: any) {
+      console.log(`🔎 [media] out inspect failed: ${e?.message}`);
+    }
     const sizeStr = formatBytes(stats.size);
 
     await ctx.replyWithDocument(
