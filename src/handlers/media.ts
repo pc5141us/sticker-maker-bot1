@@ -26,14 +26,17 @@ export async function handleAnimatedMedia(ctx: Context) {
   const isApng = mime === 'image/apng' || fileName.endsWith('.apng');
   const isWebp = mime === 'image/webp' || fileName.endsWith('.webp');
   // تليجرام يحوّل صور GIF إلى فيديو MP4 ويضعها في animation
-  const isTelegramAnimation = !!msg.animation && mime.startsWith('video/');
+  // وإذا أُرسلت كملف (document) تصل أيضاً mp4 باسم ينتهي بـ .mp4 — وهذا كان يُهمَل تماماً
+  const isVideoName = /\.(mp4|webm|mov|mkv|m4v)$/.test(fileName);
+  const isTelegramAnimation = !!msg.animation && (mime.startsWith('video/') || isVideoName);
+  const isVideoDocument = !!msg.document && (mime.startsWith('video/') || isVideoName);
 
   console.log(
     `🎬 [media] in kind=${msg.animation ? 'animation' : 'document'} mime=${mime || 'none'} ` +
     `name=${fileName || 'none'} size=${media.file_size || 0}`
   );
 
-  if (!isGif && !isApng && !isWebp && !isTelegramAnimation) return;
+  if (!isGif && !isApng && !isWebp && !isTelegramAnimation && !isVideoDocument) return;
 
   // حد أقصى للحجم: الملفات الضخمة تفشل داخل مهلة Vercel (60 ثانية)
   const sizeBytes = Number(media.file_size || 0);
@@ -69,11 +72,14 @@ export async function handleAnimatedMedia(ctx: Context) {
     let ext = '.gif';
     if (isApng) ext = '.apng';
     else if (isWebp) ext = '.webp';
-    else if (isTelegramAnimation) ext = '.mp4';
+    else if (isTelegramAnimation || isVideoDocument) ext = '.mp4';
 
     const inputPath = path.join(sessionDir, `input${ext}`);
     const outputPath = path.join(sessionDir, 'whatsapp_sticker.webp');
 
+    console.log(
+      `🎬 [media] path=${isVideoDocument ? 'video-document->ffmpeg' : isTelegramAnimation ? 'animation->ffmpeg' : isWebp ? 'webp->sharp' : 'gif/apng->ffmpeg'} ext=${ext}`
+    );
     const downloadUrl = await getFileDownloadUrl(ctx.telegram as any, media.file_id);
     await downloadFile(downloadUrl, inputPath);
     tDownloaded = Date.now();
