@@ -9,6 +9,11 @@ export interface PackageOptions {
   stickerPaths: string[]; // مسارات ملفات webp المحولة
   outputDir: string;
   traySourcePath?: string; // مسار الصورة المستخدمة كأيقونة (أو أول استكر افتراضياً)
+  /**
+   * يُستدعى بعد جهوزية كل جزء مباشرة. عند تمريره تُبنى الأجزاء بالتسلسل
+   * ويُرسل كل جزء قبل بناء التالي، فلا تضيع الحزمة كلها إذا انتهت مهلة الدالة.
+   */
+  onPartReady?: (part: PackagedPart) => Promise<void>;
 }
 
 export interface PackagedPart {
@@ -42,7 +47,7 @@ export async function createTrayIcon(sourcePath: string, outputPath: string): Pr
  * مع المعالجة المتوازية وضغط zlib السريع
  */
 export async function packageStickers(options: PackageOptions): Promise<PackagedResult> {
-  const { title, author, stickerPaths, outputDir, traySourcePath } = options;
+  const { title, author, stickerPaths, outputDir, traySourcePath, onPartReady } = options;
   const STICKERS_PER_PACK = 30;
 
   // تقسيم الاستكرات إلى مجموعات كل مجموعة بحد أقصى 30 استكر
@@ -55,9 +60,8 @@ export async function packageStickers(options: PackageOptions): Promise<Packaged
   const packBaseTitle = (title && title.startsWith('@')) ? title : botTag;
   const totalParts = chunks.length;
 
-  // إنشاء جميع أجزاء الحزم بالتوازي لسرعة تجميع فائقة
-  const parts = await Promise.all(
-    chunks.map(async (chunk, idx) => {
+  // إنشاء أجزاء الحزم
+  const buildPart = async (chunk: string[], idx: number) => {
       const partNumber = idx + 1;
       const partTitle = totalParts > 1 ? `${packBaseTitle} (P${partNumber})` : packBaseTitle;
       const fileNameSuffix = totalParts > 1 ? `_part${partNumber}` : '';
@@ -104,8 +108,20 @@ export async function packageStickers(options: PackageOptions): Promise<Packaged
         totalParts,
         title: partTitle
       };
-    })
-  );
+  };
+
+  let parts: PackagedPart[];
+  if (onPartReady) {
+    // بالتسلسل: يُرسل كل جزء فور جهوزه قبل بناء التالي
+    parts = [];
+    for (let i = 0; i < chunks.length; i++) {
+      const part = await buildPart(chunks[i], i);
+      parts.push(part);
+      await onPartReady(part);
+    }
+  } else {
+    parts = await Promise.all(chunks.map((chunk, idx) => buildPart(chunk, idx)));
+  }
 
   return {
     parts,

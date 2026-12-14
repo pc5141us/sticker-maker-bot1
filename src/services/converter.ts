@@ -114,6 +114,39 @@ export async function convertVideoSticker(inputPath: string, outputPath: string)
 }
 
 /**
+ * إنشاء ملصق فيديو (.webm / VP9) من نفس المصدر ليظهر متحركاً داخل تليجرام.
+ * تيليجرام لا يشغّل ملفات .webp المرسلة كمستند، فيعرض أول إطار فقط.
+ * حدود ملصق الفيديو في تيليجرام: 512×512، حتى 3 ثوانٍ، حتى 30 إطار/ثانية، أقل من 512 كيلوبايت.
+ */
+export async function convertVideoStickerWebm(inputPath: string, outputPath: string): Promise<string> {
+  const attempt = (crf: number, fps: number) =>
+    new Promise<void>((resolve, reject) => {
+      ffmpeg(inputPath)
+        .setDuration(3)
+        .outputOptions([
+          `-vf fps=${fps},scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000`,
+          '-c:v libvpx-vp9',
+          '-pix_fmt yuva420p',
+          '-b:v 0',
+          `-crf ${crf}`,
+          '-auto-alt-ref 0',
+          '-an',
+          '-threads 0'
+        ])
+        .save(outputPath)
+        .on('end', () => resolve())
+        .on('error', (err: any) => reject(new Error(err.message)));
+    });
+
+  await attempt(40, 30);
+  const size = (await fs.stat(outputPath)).size;
+  if (size > 500 * 1024) {
+    await attempt(52, 24);
+  }
+  return outputPath;
+}
+
+/**
  * تحويل صورة WebP متحركة إلى استكر متحرك متوافق مع واتساب.
  * ffmpeg لا يفك ترميز WebP المتحرك، لذلك نستخدم sharp مع animated: true،
  * ونحدّ المدة إلى ~3 ثوانٍ (42 إطاراً بسرعة 14 إطار/ثانية) ونضبط الحجم تدريجياً.

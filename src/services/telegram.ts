@@ -83,12 +83,17 @@ export interface SendDocumentParams {
   replyToMessageId?: number;
   replyMarkup?: any;
   timeoutMs?: number;
+  /** طريقة تليجرام: sendDocument (افتراضي) أو sendSticker */
+  method?: string;
+  /** اسم الحقل في الطلب: document (افتراضي) أو sticker */
+  field?: string;
 }
 
 export async function sendDocumentFromFile(params: SendDocumentParams): Promise<any> {
   const {
     token, chatId, filePath, filename, caption, parseMode,
-    replyToMessageId, replyMarkup, timeoutMs = 20000
+    replyToMessageId, replyMarkup, timeoutMs = 20000,
+    method = 'sendDocument', field = 'document'
   } = params;
 
   const t0 = Date.now();
@@ -97,7 +102,7 @@ export async function sendDocumentFromFile(params: SendDocumentParams): Promise<
   const form = new FormData();
   form.append('chat_id', String(chatId));
   form.append(
-    'document',
+    field,
     new Blob([new Uint8Array(buffer)], { type: 'application/octet-stream' }),
     filename
   );
@@ -113,7 +118,7 @@ export async function sendDocumentFromFile(params: SendDocumentParams): Promise<
     form.append('reply_markup', JSON.stringify(replyMarkup.reply_markup ?? replyMarkup));
   }
 
-  const url = `https://api.telegram.org/bot${token}/sendDocument`;
+  const url = `https://api.telegram.org/bot${token}/${method}`;
   const res = await fetch(url, {
     method: 'POST',
     body: form as any,
@@ -121,7 +126,7 @@ export async function sendDocumentFromFile(params: SendDocumentParams): Promise<
   });
   const text = await res.text();
   console.log(
-    `📤 [sendDocument] bytes=${buffer.length} status=${res.status} in ${Date.now() - t0}ms ${text.slice(0, 160)}`
+    `📤 [${method}] bytes=${buffer.length} status=${res.status} in ${Date.now() - t0}ms ${text.slice(0, 160)}`
   );
   if (!res.ok) {
     throw new Error(`فشل إرسال الملف إلى تليجرام (${res.status}): ${text.slice(0, 200)}`);
@@ -131,4 +136,11 @@ export async function sendDocumentFromFile(params: SendDocumentParams): Promise<
   } catch {
     return null;
   }
+}
+
+/** إرسال ملصق فيديو (.webm) — يظهر متحركاً داخل تليجرام */
+export async function sendStickerFromFile(
+  params: Omit<SendDocumentParams, 'method' | 'field'>
+): Promise<any> {
+  return sendDocumentFromFile({ ...params, method: 'sendSticker', field: 'sticker' });
 }

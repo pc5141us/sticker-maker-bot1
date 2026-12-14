@@ -5,7 +5,7 @@ import { ensureDir, removeDir, extractPackName, formatBytes, escapeHtml } from '
 import { getFileDownloadUrl, downloadFile, getStickerSet } from '../services/telegram.js';
 import { convertSticker, convertStaticSticker, StickerType } from '../services/converter.js';
 import { tgsEngine } from '../services/tgs-engine.js';
-import { packageStickers } from '../services/packager.js';
+import { packageStickers, PackagedPart } from '../services/packager.js';
 import { db } from '../services/db.js';
 import { taskManager } from '../services/task-manager.js';
 import { getMainKeyboard } from '../utils/keyboard.js';
@@ -220,47 +220,56 @@ export async function handlePackConversion(ctx: Context, input: string, options?
 
         const botInfo = await ctx.telegram.getMe();
         const botUsername = botInfo.username ? `@${botInfo.username}` : '@stickermakerusbot';
+        // إرسال كل جزء فور جهوزه (قبل بناء الجزء التالي) حتى لا تفقد الحزمة كلها عند انتهاء المهلة
+        const sentParts = new Set<number>();
+        const sendPart = async (part: PackagedPart) => {
+          if (sentParts.has(part.partNumber)) return;
+          sentParts.add(part.partNumber);
+            const partStats = await fs.stat(part.wastickersPath);
+            const partInfoText = part.totalParts > 1
+              ? ` (الجزء ${part.partNumber} من ${part.totalParts})`
+              : '';
+
+            const stickerMentionHeader = options?.replyToMessageId
+              ? `📌 <b>رداً على الاستكر المرسل:</b> ${stickerEmojiText}<code>${escapeHtml(stickerSet.title)}</code>\n`
+              : `📦 <b>الحزمة الأصلية:</b> ${stickerEmojiText}<code>${escapeHtml(stickerSet.title)}</code>\n`;
+
+            // عدّ الحزمة كتحويل واحد في إحصائيات المستخدم
+            if (ctx.from) db.incrementConversions(ctx.from.id);
+
+            await ctx.replyWithDocument(
+              {
+                source: part.wastickersPath,
+                filename: path.basename(part.wastickersPath)
+              },
+              {
+                reply_parameters: replyParams,
+                reply_to_message_id: options?.replyToMessageId,
+                caption: `🎉 <b>تم تجهيز حزمة واتساب${partInfoText}!</b>\n\n` +
+                  stickerMentionHeader +
+                  `• <b>اسم الحزمة لواتساب:</b> ${escapeHtml(part.title)}\n` +
+                  `• <b>الاستكرات في هذا الجزء:</b> ${part.count} استكر (حد واتساب 30)\n` +
+                  `• <b>الحجم:</b> ${formatBytes(partStats.size)}\n\n` +
+                  `📲 <b>طريقة الإضافة لواتساب:</b>\n` +
+                  `1. اضغط على الملف واختر <b>فتح بواسطة / Open With -> Sticker Maker US</b> (أو افتح التطبيق واضغط على <b>استيراد حزمة</b>).\n` +
+                  `2. اضغط على <b>إضافة إلى WhatsApp</b> أو <b>WhatsApp Business</b> للإضافة فوراً!`,
+                parse_mode: 'HTML',
+                ...getMainKeyboard(ctx.from?.id)
+              } as any
+            );
+        };
+
         const packaged = await packageStickers({
           title: botUsername,
           author: botUsername,
           stickerPaths: validPaths,
-          outputDir: sessionDir
+          outputDir: sessionDir,
+          onPartReady: sendPart
         });
 
-        // 4. إرسال أجزاء الحزم (.wastickers) مع الرد على الاستكر الأصلي
+        // أي جزء لم يُرسل بعد (احتياط)
         for (const part of packaged.parts) {
-          const partStats = await fs.stat(part.wastickersPath);
-          const partInfoText = part.totalParts > 1
-            ? ` (الجزء ${part.partNumber} من ${part.totalParts})`
-            : '';
-
-          const stickerMentionHeader = options?.replyToMessageId
-            ? `📌 <b>رداً على الاستكر المرسل:</b> ${stickerEmojiText}<code>${escapeHtml(stickerSet.title)}</code>\n`
-            : `📦 <b>الحزمة الأصلية:</b> ${stickerEmojiText}<code>${escapeHtml(stickerSet.title)}</code>\n`;
-
-          // عدّ الحزمة كتحويل واحد في إحصائيات المستخدم
-          if (ctx.from) db.incrementConversions(ctx.from.id);
-
-          await ctx.replyWithDocument(
-            {
-              source: part.wastickersPath,
-              filename: path.basename(part.wastickersPath)
-            },
-            {
-              reply_parameters: replyParams,
-              reply_to_message_id: options?.replyToMessageId,
-              caption: `🎉 <b>تم تجهيز حزمة واتساب${partInfoText}!</b>\n\n` +
-                stickerMentionHeader +
-                `• <b>اسم الحزمة لواتساب:</b> ${escapeHtml(part.title)}\n` +
-                `• <b>الاستكرات في هذا الجزء:</b> ${part.count} استكر (حد واتساب 30)\n` +
-                `• <b>الحجم:</b> ${formatBytes(partStats.size)}\n\n` +
-                `📲 <b>طريقة الإضافة لواتساب:</b>\n` +
-                `1. اضغط على الملف واختر <b>فتح بواسطة / Open With -> Sticker Maker US</b> (أو افتح التطبيق واضغط على <b>استيراد حزمة</b>).\n` +
-                `2. اضغط على <b>إضافة إلى WhatsApp</b> أو <b>WhatsApp Business</b> للإضافة فوراً!`,
-              parse_mode: 'HTML',
-              ...getMainKeyboard(ctx.from?.id)
-            } as any
-          );
+          await sendPart(part);
         }
 
         // مسح رسالة التحميل المؤقتة

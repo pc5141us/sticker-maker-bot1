@@ -5,7 +5,8 @@ import sharp from 'sharp';
 import { config } from '../config.js';
 import { ensureDir, removeDir, formatBytes, escapeHtml } from '../utils/helpers.js';
 import { getFileDownloadUrl, downloadFile } from '../services/telegram.js';
-import { convertStaticSticker, convertVideoSticker, convertAnimatedWebp } from '../services/converter.js';
+import { convertStaticSticker, convertVideoSticker, convertAnimatedWebp, convertVideoStickerWebm } from '../services/converter.js';
+import { sendStickerFromFile } from '../services/telegram.js';
 import { db } from '../services/db.js';
 
 /**
@@ -139,6 +140,29 @@ export async function handleAnimatedMedia(ctx: Context) {
         parse_mode: 'HTML'
       } as any
     );
+
+    // معاينة متحركة داخل تليجرام: ملف .webp يُعرض في المحادثة كصورة ثابتة (أول إطار فقط)
+    if (ext !== '.webp') {
+      try {
+        const previewPath = path.join(sessionDir, 'preview.webm');
+        await convertVideoStickerWebm(inputPath, previewPath);
+        const pv = await fs.stat(previewPath);
+        if (pv.size <= 512 * 1024) {
+          await sendStickerFromFile({
+            token: config.botToken,
+            chatId: ctx.chat!.id as any,
+            filePath: previewPath,
+            filename: 'preview.webm',
+            replyToMessageId
+          });
+          console.log(`🎬 [media] webm preview sent bytes=${pv.size}`);
+        } else {
+          console.log(`🎬 [media] webm preview skipped bytes=${pv.size} (>512KB)`);
+        }
+      } catch (e: any) {
+        console.log(`🎬 [media] webm preview failed: ${e?.message}`);
+      }
+    }
 
     if (ctx.from) db.incrementConversions(ctx.from.id);
 
