@@ -7,6 +7,7 @@ import { ensureDir, removeDir, formatBytes, escapeHtml } from '../utils/helpers.
 import { getFileDownloadUrl, downloadFile } from '../services/telegram.js';
 import { convertStaticSticker, convertVideoSticker, convertAnimatedWebp, convertVideoStickerWebm } from '../services/converter.js';
 import { sendStickerFromFile } from '../services/telegram.js';
+import { ensureUserStickerSet, sendStickerById } from '../services/stickerset.js';
 import { db } from '../services/db.js';
 
 /**
@@ -148,14 +149,55 @@ export async function handleAnimatedMedia(ctx: Context) {
         await convertVideoStickerWebm(inputPath, previewPath);
         const pv = await fs.stat(previewPath);
         if (pv.size <= 512 * 1024) {
-          await sendStickerFromFile({
-            token: config.botToken,
-            chatId: ctx.chat!.id as any,
-            filePath: previewPath,
-            filename: 'preview.webm',
-            replyToMessageId
-          });
-          console.log(`🎬 [media] webm preview sent bytes=${pv.size}`);
+          // 1) إضافة الاستكر إلى حزمة المستخدم في تيليجرام (حتى يحفظه في مكتبته)
+          let setResult: any = null;
+          if (ctx.from) {
+            try {
+              const me = await ctx.telegram.getMe();
+              setResult = await ensureUserStickerSet({
+                token: config.botToken,
+                botUsername: me.username || 'stickermakerusbot',
+                userId: ctx.from.id,
+                webmPath: previewPath
+              });
+              console.log(
+                `📚 [set] ${setResult.setName} created=${setResult.created} count=${setResult.stickerCount}`
+              );
+            } catch (e: any) {
+              console.log(`📚 [set] add failed: ${e?.message}`);
+            }
+          }
+
+          // 2) إرسال الاستكر نفسه ليظهر متحركاً في المحادثة
+          let sent = false;
+          if (setResult?.stickerFileId) {
+            try {
+              await sendStickerById(config.botToken, ctx.chat!.id as any, setResult.stickerFileId, replyToMessageId);
+              sent = true;
+            } catch (e: any) {
+              console.log(`🎬 [media] sendSticker by id failed: ${e?.message}`);
+            }
+          }
+          if (!sent) {
+            await sendStickerFromFile({
+              token: config.botToken,
+              chatId: ctx.chat!.id as any,
+              filePath: previewPath,
+              filename: 'preview.webm',
+              replyToMessageId
+            });
+          }
+          console.log(`🎬 [media] webm sticker sent bytes=${pv.size}`);
+
+          // 3) رابط الحزمة مرة واحدة عند إنشائها فقط
+          if (setResult?.created) {
+            await ctx.reply(
+              `🎉 <b>تم إنشاء حزمة استكراتك في تيليجرام!</b>\n\n` +
+              `كل استكر متحرك تحوّله سيُضاف تلقائياً إلى هذه الحزمة (حتى 50 استكراً).\n` +
+              `اضغط لإضافتها إلى مكتبتك:\n${setResult.link}`,
+              { parse_mode: 'HTML' }
+            ).catch(() => {});
+          }
         } else {
           console.log(`🎬 [media] webm preview skipped bytes=${pv.size} (>512KB)`);
         }
