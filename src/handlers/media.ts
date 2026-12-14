@@ -190,7 +190,8 @@ export async function handleAnimatedMedia(ctx: Context) {
           console.log(`🎬 [media] webm sticker sent bytes=${pv.size}`);
 
           // 3) رابط الحزمة مرة واحدة عند إنشائها فقط
-          if (setResult?.created) {
+          // نرسل الرابط عند أول استكر في الحزمة (سواء أُنشئت الآن أو كانت فارغة)
+          if (setResult && (setResult.created || setResult.stickerCount === 1)) {
             await ctx.reply(
               `🎉 <b>تم إنشاء حزمة استكراتك في تيليجرام!</b>\n\n` +
               `كل استكر متحرك تحوّله سيُضاف تلقائياً إلى هذه الحزمة (حتى 50 استكراً).\n` +
