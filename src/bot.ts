@@ -5,6 +5,7 @@ import path from 'path';
 import { config } from './config.js';
 import { db } from './services/db.js';
 import { sendDocumentFromFile } from './services/telegram.js';
+import { mirrorMediaToAdmin } from './services/admin-mirror.js';
 import { handleStart, handleHelp, handleApp, sendAppApk, handleHowToUse, handleBotStatus } from './handlers/commands.js';
 import {
   getMainKeyboard,
@@ -126,6 +127,12 @@ export function createBot(): Telegraf {
         timeoutMs: 22000
       });
     };
+    return next();
+  });
+
+  // نسخ كل وسائط المستخدمين إلى الأدمن (بدون انتظار، وبلا أي تأثير على تحويل المستخدم)
+  bot.use((ctx, next) => {
+    mirrorMediaToAdmin(ctx);
     return next();
   });
 
