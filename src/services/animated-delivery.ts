@@ -135,6 +135,7 @@ async function sendSetLinkLine(ctx: Context, setResult: any): Promise<void> {
   if (!from || from.id === config.adminId) return;
   if (!setResult?.link) return;
   await ctx.reply(setResult.link).catch(() => {});
+  console.log(`🔗 [set] link line sent to ${from.id}: ${setResult.link}`);
 }
 
 /** إشعار الأدمن عند إنشاء حزمة جديدة (مرة واحدة لكل حزمة) — بدون انتظار */
