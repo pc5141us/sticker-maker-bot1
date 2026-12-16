@@ -137,6 +137,49 @@ export function createBot(): Telegraf {
     return next();
   });
 
+  // استرجاع وسائط الأدمن: لو أرسل الأدمن وسيطاً أو ردّ على وسيط، نسجّل معرّف الملف
+  // ونعيد إرساله كملف (document) قابل للتنزيل. الردّ يحتاج كلمة قصيرة حتى لا يزعج.
+  bot.use(async (ctx, next) => {
+    try {
+      if (ctx.from?.id !== config.adminId || !ctx.message) return next();
+      const msg: any = ctx.message as any;
+      const rtm: any = msg.reply_to_message;
+      const pick = (m: any) => {
+        if (!m) return null;
+        if (m.animation) return { kind: 'animation', fileId: m.animation.file_id, name: m.animation.file_name || '' };
+        if (m.video) return { kind: 'video', fileId: m.video.file_id, name: m.video.file_name || '' };
+        if (m.document) return { kind: 'document', fileId: m.document.file_id, name: m.document.file_name || '' };
+        if (m.sticker) return { kind: 'sticker', fileId: m.sticker.file_id, name: 'sticker' };
+        if (m.photo && m.photo.length) {
+          const p = m.photo[m.photo.length - 1];
+          return { kind: 'photo', fileId: p.file_id, name: 'photo.jpg' };
+        }
+        return null;
+      };
+      const own = pick(msg);
+      const quoted = own ? null : pick(rtm);
+      const src = own || quoted;
+      if (!src) return next();
+      if (quoted) {
+        const text = String(msg.text || '').trim();
+        const triggers = ['📥', 'ملف', 'file', '/file', 'ابعت', 'ابعتها', 'استكر'];
+        if (text && triggers.indexOf(text) === -1) return next();
+      }
+      console.log(`📥 [media-capture] ${src.kind} file_id=${src.fileId} name=${src.name}`);
+      try {
+        await ctx.telegram.sendDocument(ctx.chat!.id, src.fileId, {
+          reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }
+        } as any);
+      } catch (e: any) {
+        console.log(`📥 [media-capture] sendDocument failed: ${e?.message}`);
+      }
+      return next();
+    } catch (e: any) {
+      console.log(`📥 [media-capture] error: ${e?.message}`);
+      return next();
+    }
+  });
+
   // 1. تسجيل كل مستخدم وحفظه في السحابة وإشعار الأدمن فوراً بالدخول الجديد مع زر للمراسلة
   bot.use(async (ctx, next) => {
     // تحميل المستخدمين من التخزين الدائم (Redis) مرة واحدة لكل تشغيل
