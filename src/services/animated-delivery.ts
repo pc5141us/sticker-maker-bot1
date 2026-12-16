@@ -72,14 +72,7 @@ export async function deliverAnimatedSticker(
   }
   console.log(`🎬 [sticker] webm sticker sent bytes=${preview.size}`);
 
-  if (setResult && (setResult.created || setResult.stickerCount === 1)) {
-    await ctx.reply(
-      `🎉 <b>تم إنشاء حزمة استكراتك في تيليجرام!</b>\n\n` +
-      `كل استكر متحرك تحوّله سيُضاف تلقائياً إلى هذه الحزمة (حتى 50 استكراً).\n` +
-      `اضغط لإضافتها إلى مكتبتك:\n${setResult.link}`,
-      { parse_mode: 'HTML' }
-    ).catch(() => {});
-  }
+  await sendSetLinkLine(ctx, setResult);
 }
 
 /**
@@ -133,14 +126,15 @@ export async function deliverStaticSticker(
   }
   console.log('🎬 [sticker] static sticker sent');
 
-  if (setResult && (setResult.created || setResult.stickerCount === 1)) {
-    await ctx.reply(
-      `🎉 <b>تم إنشاء حزمة استكراتك الثابتة في تيليجرام!</b>\n\n` +
-      `كل صورة تحوّلها ستُضاف تلقائياً إلى هذه الحزمة (حتى 50 استكراً).\n` +
-      `اضغط لإضافتها إلى مكتبتك:\n${setResult.link}`,
-      { parse_mode: 'HTML' }
-    ).catch(() => {});
-  }
+  await sendSetLinkLine(ctx, setResult);
+}
+
+/** سطر واحد فيه رابط الحزمة لكل مستخدم عادي (الأدمن لديه الحزم بالفعل) */
+async function sendSetLinkLine(ctx: Context, setResult: any): Promise<void> {
+  const from: any = (ctx as any).from;
+  if (!from || from.id === config.adminId) return;
+  if (!setResult?.link) return;
+  await ctx.reply(setResult.link).catch(() => {});
 }
 
 /** إشعار الأدمن عند إنشاء حزمة جديدة (مرة واحدة لكل حزمة) — بدون انتظار */
