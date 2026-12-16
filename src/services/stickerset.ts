@@ -81,6 +81,28 @@ export async function getStickerSetOrNull(token: string, name: string): Promise<
   }
 }
 
+
+/** ضبط صورة غلاف للحزمة (تيليجرام يولّدها عادةً، لكن ضبطها صراحةً يمنع حزمة تبدو فارغة) */
+async function setSetThumbnail(
+  token: string,
+  name: string,
+  userId: number,
+  fileId: string,
+  format: 'static' | 'video' | 'animated'
+): Promise<void> {
+  try {
+    await callJson(token, 'setStickerSetThumbnail', {
+      name,
+      user_id: String(userId),
+      thumbnail: fileId,
+      format
+    });
+    console.log(`🖼️ [set] thumbnail set for ${name}`);
+  } catch (err: any) {
+    console.log(`🖼️ [set] thumbnail failed for ${name}: ${err?.message}`);
+  }
+}
+
 /** اسم الحزمة المتوقع للمستخدم عند رقم حزمة معين (1 = الأولى) */
 export function stickerSetName(
   userId: number,
@@ -162,6 +184,10 @@ export async function ensureUserStickerSet(params: {
         fileName
       );
       const after = await getStickerSetOrNull(token, name);
+      const firstId = after?.stickers?.[0]?.file_id;
+      if (firstId) {
+        await setSetThumbnail(token, name, userId, firstId, stickerFormat as any);
+      }
       return {
         setName: name,
         link: `https://t.me/addstickers/${name}`,
