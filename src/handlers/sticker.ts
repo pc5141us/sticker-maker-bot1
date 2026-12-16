@@ -8,6 +8,7 @@ import { convertSticker, convertStaticSticker, StickerType } from '../services/c
 import { tgsEngine } from '../services/tgs-engine.js';
 import { db } from '../services/db.js';
 import { handlePackConversion } from './pack.js';
+import { deliverAnimatedSticker } from '../services/animated-delivery.js';
 
 export async function handleSingleSticker(ctx: Context) {
   // @ts-ignore
@@ -118,6 +119,15 @@ export async function handleSingleSticker(ctx: Context) {
           parse_mode: 'HTML'
         } as any
       ));
+
+      // استكر الفيديو: نسلّم أيضاً نسخة متحركة حقيقية داخل تيليجرام (لكل المستخدمين)
+      if (type === 'video') {
+        try {
+          await deliverAnimatedSticker(ctx, inputPath, sessionDir, replyToMessageId);
+        } catch (e: any) {
+          console.log(`🎬 [sticker] animated delivery failed: ${e?.message}`);
+        }
+      }
 
       if (ctx.from) db.incrementConversions(ctx.from.id);
 

@@ -5,9 +5,8 @@ import sharp from 'sharp';
 import { config } from '../config.js';
 import { ensureDir, removeDir, formatBytes, escapeHtml } from '../utils/helpers.js';
 import { getFileDownloadUrl, downloadFile } from '../services/telegram.js';
-import { convertStaticSticker, convertVideoSticker, convertAnimatedWebp, convertVideoStickerWebm } from '../services/converter.js';
-import { sendStickerFromFile } from '../services/telegram.js';
-import { ensureUserStickerSet, sendStickerById } from '../services/stickerset.js';
+import { convertStaticSticker, convertVideoSticker, convertAnimatedWebp } from '../services/converter.js';
+import { deliverAnimatedSticker } from '../services/animated-delivery.js';
 import { db } from '../services/db.js';
 
 /**
@@ -18,7 +17,7 @@ export async function handleAnimatedMedia(ctx: Context) {
   const msg: any = (ctx as any).message;
   if (!msg) return;
 
-  const media: any = msg.animation || msg.document;
+  const media: any = msg.animation || msg.video || msg.document;
   if (!media) return;
 
   const mime: string = (media.mime_type || '').toLowerCase();
@@ -31,7 +30,7 @@ export async function handleAnimatedMedia(ctx: Context) {
   // وإذا أُرسلت كملف (document) تصل أيضاً mp4 باسم ينتهي بـ .mp4 — وهذا كان يُهمَل تماماً
   const isVideoName = /\.(mp4|webm|mov|mkv|m4v)$/.test(fileName);
   const isTelegramAnimation = !!msg.animation && (mime.startsWith('video/') || isVideoName);
-  const isVideoDocument = !!msg.document && (mime.startsWith('video/') || isVideoName);
+  const isVideoDocument = !!(msg.document || msg.video) && (mime.startsWith('video/') || isVideoName || !!msg.video);
 
   console.log(
     `🎬 [media] in kind=${msg.animation ? 'animation' : 'document'} mime=${mime || 'none'} ` +
@@ -142,68 +141,12 @@ export async function handleAnimatedMedia(ctx: Context) {
       } as any
     );
 
-    // معاينة متحركة داخل تليجرام: ملف .webp يُعرض في المحادثة كصورة ثابتة (أول إطار فقط)
+    // نسخة متحركة داخل تليجرام (استكر حقيقي) — لجميع المستخدمين وليس للأدمن فقط
     if (ext !== '.webp') {
       try {
-        const previewPath = path.join(sessionDir, 'preview.webm');
-        await convertVideoStickerWebm(inputPath, previewPath);
-        const pv = await fs.stat(previewPath);
-        if (pv.size <= 512 * 1024) {
-          // 1) إضافة الاستكر إلى حزمة المستخدم في تيليجرام (حتى يحفظه في مكتبته)
-          let setResult: any = null;
-          if (ctx.from) {
-            try {
-              const me = await ctx.telegram.getMe();
-              setResult = await ensureUserStickerSet({
-                token: config.botToken,
-                botUsername: me.username || 'stickermakerusbot',
-                userId: ctx.from.id,
-                webmPath: previewPath
-              });
-              console.log(
-                `📚 [set] ${setResult.setName} created=${setResult.created} count=${setResult.stickerCount}`
-              );
-            } catch (e: any) {
-              console.log(`📚 [set] add failed: ${e?.message}`);
-            }
-          }
-
-          // 2) إرسال الاستكر نفسه ليظهر متحركاً في المحادثة
-          let sent = false;
-          if (setResult?.stickerFileId) {
-            try {
-              await sendStickerById(config.botToken, ctx.chat!.id as any, setResult.stickerFileId, replyToMessageId);
-              sent = true;
-            } catch (e: any) {
-              console.log(`🎬 [media] sendSticker by id failed: ${e?.message}`);
-            }
-          }
-          if (!sent) {
-            await sendStickerFromFile({
-              token: config.botToken,
-              chatId: ctx.chat!.id as any,
-              filePath: previewPath,
-              filename: 'preview.webm',
-              replyToMessageId
-            });
-          }
-          console.log(`🎬 [media] webm sticker sent bytes=${pv.size}`);
-
-          // 3) رابط الحزمة مرة واحدة عند إنشائها فقط
-          // نرسل الرابط عند أول استكر في الحزمة (سواء أُنشئت الآن أو كانت فارغة)
-          if (setResult && (setResult.created || setResult.stickerCount === 1)) {
-            await ctx.reply(
-              `🎉 <b>تم إنشاء حزمة استكراتك في تيليجرام!</b>\n\n` +
-              `كل استكر متحرك تحوّله سيُضاف تلقائياً إلى هذه الحزمة (حتى 50 استكراً).\n` +
-              `اضغط لإضافتها إلى مكتبتك:\n${setResult.link}`,
-              { parse_mode: 'HTML' }
-            ).catch(() => {});
-          }
-        } else {
-          console.log(`🎬 [media] webm preview skipped bytes=${pv.size} (>512KB)`);
-        }
+        await deliverAnimatedSticker(ctx, inputPath, sessionDir, replyToMessageId);
       } catch (e: any) {
-        console.log(`🎬 [media] webm preview failed: ${e?.message}`);
+        console.log(`🎬 [media] animated delivery failed: ${e?.message}`);
       }
     }
 
