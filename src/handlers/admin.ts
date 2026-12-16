@@ -1,6 +1,7 @@
 import { Context, Markup } from 'telegraf';
 import fs from 'fs';
 import { config } from '../config.js';
+import { deleteUserStickerSets } from '../services/stickerset.js';
 import { db } from '../services/db.js';
 import { taskManager } from '../services/task-manager.js';
 import { escapeHtml } from '../utils/helpers.js';
@@ -807,4 +808,42 @@ export async function handleExportUsers(ctx: Context) {
       ...getAdminDashboardKeyboard()
     }
   );
+}
+
+/**
+ * حذف كل حزم الاستكرات التي أنشأها البوت لكل مستخدم في قاعدة البيانات.
+ * عملية صيانة لمرة واحدة (أو عند الحاجة) — للأدمن فقط.
+ */
+export async function handleCleanupStickerSets(ctx: Context) {
+  if (!isAdmin(ctx)) return;
+  const users = db.getAllUsers();
+  const statusMsg = await ctx.reply(`🧹 جاري فحص حزم ${users.length} مستخدم وحذف ما أنشأه البوت...`);
+  const botInfo = await ctx.telegram.getMe();
+  const botUsername = botInfo.username || 'stickermakerusbot';
+  const lines: string[] = [];
+  let totalDeleted = 0;
+  let failures = 0;
+
+  for (const user of users) {
+    try {
+      const deleted = await deleteUserStickerSets(config.botToken, user.id, botUsername);
+      if (deleted.length > 0) {
+        totalDeleted += deleted.length;
+        lines.push(`• <code>${user.id}</code>: ${deleted.length} حزمة`);
+      }
+    } catch (err: any) {
+      failures++;
+      lines.push(`• <code>${user.id}</code>: خطأ ${escapeHtml(String(err?.message || err).slice(0, 60))}`);
+    }
+  }
+
+  const summary =
+    `🧹 <b>انتهى تنظيف حزم الاستكرات</b>\n\n` +
+    `• <b>المستخدمون المفحوصون:</b> ${users.length}\n` +
+    `• <b>الحزم المحذوفة:</b> ${totalDeleted}\n` +
+    (failures ? `• <b>أخطاء:</b> ${failures}\n` : '') +
+    (lines.length ? `\n${lines.slice(0, 40).join('\n')}` : '\nلا توجد حزم لحذفها.');
+
+  await ctx.telegram.editMessageText(ctx.chat!.id, (statusMsg as any).message_id, undefined, summary, { parse_mode: 'HTML' }).catch(() => {});
+  console.log(`🧹 [cleanup] users=${users.length} deleted=${totalDeleted} failures=${failures}`);
 }

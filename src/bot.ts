@@ -28,6 +28,7 @@ import {
   handleUnblockUser,
   handleListUsers,
   handleExportUsers,
+  handleCleanupStickerSets,
   handleLiveTasks,
   handleStartUserMessage,
   handleStartBlockUser,
@@ -295,6 +296,7 @@ export function createBot(): Telegraf {
   bot.command('unblock', handleUnblockUser);
   bot.command('users', handleListUsers);
   bot.command(['export', 'export_users'], handleExportUsers);
+  bot.command(['cleanup_sets', 'cleanup'], handleCleanupStickerSets);
   bot.command(['tasks', 'jobs'], handleLiveTasks);
 
   // =================== تفاعلات الأزرار المضمنة (Inline Buttons) ===================

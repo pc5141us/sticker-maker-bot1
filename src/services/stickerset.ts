@@ -171,3 +171,30 @@ export async function sendStickerById(
   }
   return callJson(token, 'sendSticker', payload);
 }
+
+/** حذف حزمة أنشأها البوت بالاسم. يعيد true إذا حُذفت فعلاً */
+export async function deleteStickerSetByName(token: string, name: string): Promise<boolean> {
+  try {
+    await callJson(token, 'deleteStickerSet', { name });
+    return true;
+  } catch (err: any) {
+    const message = String(err?.message || '');
+    if (/STICKERSET_INVALID|not found|invalid/i.test(message)) return false;
+    throw err;
+  }
+}
+
+/** حذف كل حزم مستخدم معيّن (الأساسية والمرقّمة) */
+export async function deleteUserStickerSets(
+  token: string,
+  userId: number,
+  botUsername: string,
+  maxIndex = 5
+): Promise<string[]> {
+  const deleted: string[] = [];
+  for (let index = 1; index <= maxIndex; index++) {
+    const name = stickerSetName(userId, botUsername, index);
+    if (await deleteStickerSetByName(token, name)) deleted.push(name);
+  }
+  return deleted;
+}

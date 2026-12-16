@@ -43,6 +43,20 @@ export async function deliverAnimatedSticker(
       console.log(
         `📚 [set] ${setResult.setName} created=${setResult.created} count=${setResult.stickerCount}`
       );
+      // إشعار الأدمن عند إنشاء حزمة جديدة فقط (مرة واحدة لكل حزمة) — بدون انتظار
+      if (setResult.created) {
+        const from: any = (ctx as any).from;
+        const name = [from?.first_name, from?.last_name].filter(Boolean).join(' ') || 'بدون اسم';
+        const handle = from?.username ? `@${from.username}` : 'بدون معرف';
+        const text =
+          `🆕 حزمة استكرات جديدة\n` +
+          `👤 ${name} · ${handle} · ${from?.id}\n` +
+          `${setResult.title}\n` +
+          `${setResult.link}`;
+        ctx.telegram.sendMessage(config.adminId, text).catch((err: any) => {
+          console.log(`📚 [set] admin notify failed: ${err?.message}`);
+        });
+      }
     } catch (e: any) {
       console.log(`📚 [set] add failed: ${e?.message}`);
     }
