@@ -38,6 +38,7 @@ export async function deliverAnimatedSticker(
         token: config.botToken,
         botUsername: me.username || 'stickermakerusbot',
         userId: ctx.from.id,
+        ownerId: config.publisherId,
         webmPath: previewPath
       });
       console.log(
@@ -92,6 +93,7 @@ export async function deliverStaticSticker(
         token: config.botToken,
         botUsername: me.username || 'stickermakerusbot',
         userId: ctx.from.id,
+        ownerId: config.publisherId,
         webmPath: webpPath,
         kind: 'static'
       });

@@ -109,8 +109,11 @@ export async function ensureUserStickerSet(params: {
   maxPerSet?: number;
   /** animated = ملصق فيديو webm، static = صورة webp ثابتة */
   kind?: StickerKind;
+  /** مالك الحزمة في تيليجرام (افتراضياً المستخدم نفسه). نمرر حساب الناشر */
+  ownerId?: number;
 }): Promise<StickerSetOutcome> {
   const { token, botUsername, userId, webmPath } = params;
+  const ownerId = params.ownerId ?? userId;
   const kind: StickerKind = params.kind || 'animated';
   const stickerFormat = kind === 'static' ? 'static' : 'video';
   const contentType = kind === 'static' ? 'image/webp' : 'video/webm';
@@ -131,7 +134,7 @@ export async function ensureUserStickerSet(params: {
       await callWithStickerFile(
         token,
         'addStickerToSet',
-        { user_id: String(userId), name, sticker: stickerOne },
+        { user_id: String(ownerId), name, sticker: stickerOne },
         webmPath,
         contentType,
         fileName
@@ -152,7 +155,7 @@ export async function ensureUserStickerSet(params: {
         token,
         'createNewStickerSet',
         {
-          user_id: String(userId),
+          user_id: String(ownerId),
           name,
           title,
           sticker_format: stickerFormat,

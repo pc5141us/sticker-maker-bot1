@@ -27,6 +27,9 @@ function resolveBotToken(): string {
 export const config = {
   botToken: resolveBotToken(),
   adminId: parseInt(process.env.ADMIN_ID || '682572594', 10),
+  // حساب الناشر: يملك كل الحزم (اسم كل حزمة يظل باسم المستخدم) حتى يرى المستخدم زر
+  // "إضافة إلى الملصقات" بدل "تعديل الحزمة". تيليجرام لا يسمح للبوت بامتلاك حزمة.
+  publisherId: parseInt(process.env.PUBLISHER_ID || '9081068853', 10),
   tempDir: process.env.VERCEL ? '/tmp/tg-temp' : path.resolve(process.cwd(), process.env.TEMP_DIR || 'temp'),
   // حد أقصى 60 استكراً لكل عملية توليد، تُقسَّم على حزم بحجم 30 (حد واتساب لكل حزمة)
   maxPackStickers: parseInt(process.env.MAX_PACK_STICKERS || '60', 10),
@@ -41,3 +44,4 @@ if (!config.botToken) {
 }
 
 console.log(`👑 معرف الأدمن المعتمد: ${config.adminId}`);
+console.log(`🖋️ حساب الناشر للحزم: ${config.publisherId}`);
