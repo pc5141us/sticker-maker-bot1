@@ -450,6 +450,7 @@ export function createBot(): Telegraf {
   // 15. الصور المتحركة (GIF / APNG / WebP متحرك) وفيديو GIF الذي يحوّله تليجرام إلى MP4
   bot.on(message('animation'), handleAnimatedMedia);
   bot.on(message('document'), handleAnimatedMedia);
+  bot.on(message('video'), handleAnimatedMedia);
 
   // =================== أزرار الكيبورد السفلية (Reply Keyboard) ===================
   // 1. أزرار تحميل التطبيق
