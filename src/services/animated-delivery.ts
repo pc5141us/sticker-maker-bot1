@@ -129,10 +129,10 @@ export async function deliverStaticSticker(
   await sendSetLinkLine(ctx, setResult);
 }
 
-/** سطر واحد فيه رابط الحزمة لكل مستخدم عادي (الأدمن لديه الحزم بالفعل) */
+/** سطر واحد فيه رابط الحزمة لكل مستخدم — بما فيهم الأدمن، حتى يفتح حزمته بضغطة */
 async function sendSetLinkLine(ctx: Context, setResult: any): Promise<void> {
   const from: any = (ctx as any).from;
-  if (!from || from.id === config.adminId) return;
+  if (!from) return;
   if (!setResult?.link) return;
   await ctx.reply(setResult.link).catch(() => {});
   console.log(`🔗 [set] link line sent to ${from.id}: ${setResult.link}`);
