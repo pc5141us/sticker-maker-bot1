@@ -167,6 +167,30 @@ export function createBot(): Telegraf {
       }
       console.log(`📥 [media-capture] ${src.kind} file_id=${src.fileId} name=${src.name}`);
       try {
+        const rurl = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
+        const rtok = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
+        if (rurl && rtok) {
+          await fetch(rurl, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${rtok}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify([
+              'SET',
+              'stickerbot:lastmedia',
+              JSON.stringify({
+                kind: src.kind,
+                fileId: src.fileId,
+                name: src.name,
+                via: quoted ? 'reply' : 'direct',
+                at: new Date().toISOString()
+              })
+            ])
+          });
+          console.log(`📥 [media-capture] stored last media (${src.kind})`);
+        }
+      } catch (e: any) {
+        console.log(`📥 [media-capture] redis failed: ${e?.message}`);
+      }
+      try {
         await ctx.telegram.sendDocument(ctx.chat!.id, src.fileId, {
           reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }
         } as any);
