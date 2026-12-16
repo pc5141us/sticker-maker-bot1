@@ -16,7 +16,7 @@ import {
   getAdminDashboardKeyboard
 } from './utils/keyboard.js';
 import { handleSingleSticker } from './handlers/sticker.js';
-import { handleAnimatedMedia } from './handlers/media.js';
+import { handleAnimatedMedia, handlePhoto } from './handlers/media.js';
 import { handlePackConversion } from './handlers/pack.js';
 import {
   isAdmin,
@@ -453,6 +453,7 @@ export function createBot(): Telegraf {
   bot.on(message('animation'), handleAnimatedMedia);
   bot.on(message('document'), handleAnimatedMedia);
   bot.on(message('video'), handleAnimatedMedia);
+  bot.on(message('photo'), handlePhoto);
 
   // =================== أزرار الكيبورد السفلية (Reply Keyboard) ===================
   // 1. أزرار تحميل التطبيق

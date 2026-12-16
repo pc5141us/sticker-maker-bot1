@@ -6,7 +6,7 @@ import { config } from '../config.js';
 import { ensureDir, removeDir, formatBytes, escapeHtml } from '../utils/helpers.js';
 import { getFileDownloadUrl, downloadFile } from '../services/telegram.js';
 import { convertStaticSticker, convertVideoSticker, convertAnimatedWebp } from '../services/converter.js';
-import { deliverAnimatedSticker } from '../services/animated-delivery.js';
+import { deliverAnimatedSticker, deliverStaticSticker } from '../services/animated-delivery.js';
 import { db } from '../services/db.js';
 
 /**
@@ -170,6 +170,59 @@ export async function handleAnimatedMedia(ctx: Context) {
   } catch (error: any) {
     console.error('خطأ في تحويل الصورة المتحركة:', error);
     const text = `❌ عذراً، تعذر تحويل الصورة المتحركة:\n${escapeHtml(error.message || 'خطأ غير معروف')}`;
+    const statusMsg = await statusPromise;
+    if (statusMsg) {
+      await ctx.telegram
+        .editMessageText(ctx.chat!.id, (statusMsg as any).message_id, undefined, text, { parse_mode: 'HTML' })
+        .catch(() => {});
+    } else {
+      await ctx.reply(text, { parse_mode: 'HTML' }).catch(() => {});
+    }
+  } finally {
+    await removeDir(sessionDir);
+  }
+}
+
+/**
+ * تحويل صورة عادية إلى استكر ثابت (512×512، webp أقل من 100 كيلوبايت)
+ * وإضافتها إلى حزمة المستخدم الثابتة المنفصلة عن حزمة المتحرك.
+ */
+export async function handlePhoto(ctx: Context) {
+  const msg: any = (ctx as any).message;
+  const sizes: any[] = msg?.photo;
+  if (!sizes || sizes.length === 0) return;
+
+  const largest = sizes[sizes.length - 1];
+  const replyToMessageId = msg.message_id;
+  const statusPromise = ctx
+    .reply('⏳ جاري تحويل الصورة إلى استكر...', {
+      reply_parameters: replyToMessageId ? { message_id: replyToMessageId } : undefined,
+      reply_to_message_id: replyToMessageId
+    } as any)
+    .catch(() => null);
+
+  const sessionId = `photo_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const sessionDir = path.join(config.tempDir, sessionId);
+
+  try {
+    await ensureDir(sessionDir);
+    const inputPath = path.join(sessionDir, 'input.jpg');
+    const outputPath = path.join(sessionDir, 'whatsapp_sticker.webp');
+
+    const downloadUrl = await getFileDownloadUrl(ctx.telegram as any, largest.file_id);
+    await downloadFile(downloadUrl, inputPath);
+    await convertStaticSticker(inputPath, outputPath);
+    const stats = await fs.stat(outputPath);
+    console.log(`🖼️ [photo] converted bytes=${stats.size}`);
+
+    await deliverStaticSticker(ctx, outputPath, replyToMessageId);
+    if (ctx.from) db.incrementConversions(ctx.from.id);
+
+    const statusMsg = await statusPromise;
+    if (statusMsg) await ctx.telegram.deleteMessage(ctx.chat!.id, (statusMsg as any).message_id).catch(() => {});
+  } catch (error: any) {
+    console.error('خطأ في تحويل الصورة:', error);
+    const text = `❌ عذراً، تعذر تحويل الصورة إلى استكر:\n${escapeHtml(error.message || 'خطأ غير معروف')}`;
     const statusMsg = await statusPromise;
     if (statusMsg) {
       await ctx.telegram

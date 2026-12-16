@@ -11,6 +11,7 @@ import fs from 'fs';
 
 const API = 'https://api.telegram.org/bot';
 export const MAX_STICKERS_PER_SET = 50;
+export type StickerKind = 'animated' | 'static';
 
 export interface StickerSetOutcome {
   setName: string;
@@ -52,13 +53,15 @@ async function callWithStickerFile(
   token: string,
   method: string,
   fields: Record<string, string>,
-  webmPath: string,
+  filePath: string,
+  contentType = 'video/webm',
+  fileName = 'sticker.webm',
   timeoutMs = 30000
 ): Promise<any> {
   const form = new FormData();
   for (const [key, value] of Object.entries(fields)) form.append(key, value);
-  const buffer = await fs.promises.readFile(webmPath);
-  form.append('file0', new Blob([new Uint8Array(buffer)], { type: 'video/webm' }), 'sticker.webm');
+  const buffer = await fs.promises.readFile(filePath);
+  form.append('file0', new Blob([new Uint8Array(buffer)], { type: contentType }), fileName);
   const res = await fetch(`${API}${token}/${method}`, {
     method: 'POST',
     body: form as any,
@@ -79,9 +82,16 @@ export async function getStickerSetOrNull(token: string, name: string): Promise<
 }
 
 /** اسم الحزمة المتوقع للمستخدم عند رقم حزمة معين (1 = الأولى) */
-export function stickerSetName(userId: number, botUsername: string, index = 1): string {
+export function stickerSetName(
+  userId: number,
+  botUsername: string,
+  index = 1,
+  kind: StickerKind = 'animated'
+): string {
   const bot = sanitize(botUsername);
-  return index <= 1 ? `sm_${userId}_by_${bot}` : `sm_${userId}_${index}_by_${bot}`;
+  // حزمة منفصلة للصور الثابتة: تيليجرام يمنع خلط الثابت والمتحرك في حزمة واحدة
+  const base = kind === 'static' ? `sm_${userId}_static` : `sm_${userId}`;
+  return index <= 1 ? `${base}_by_${bot}` : `${base}_${index}_by_${bot}`;
 }
 
 /**
@@ -96,17 +106,23 @@ export async function ensureUserStickerSet(params: {
   emoji?: string;
   titleBase?: string;
   maxPerSet?: number;
+  /** animated = ملصق فيديو webm، static = صورة webp ثابتة */
+  kind?: StickerKind;
 }): Promise<StickerSetOutcome> {
   const { token, botUsername, userId, webmPath } = params;
+  const kind: StickerKind = params.kind || 'animated';
+  const stickerFormat = kind === 'static' ? 'static' : 'video';
+  const contentType = kind === 'static' ? 'image/webp' : 'video/webm';
+  const fileName = kind === 'static' ? 'sticker.webp' : 'sticker.webm';
   const maxPerSet = params.maxPerSet ?? MAX_STICKERS_PER_SET;
   const emoji = params.emoji && params.emoji.trim() ? params.emoji.trim() : '🎨';
-  const titleBase = (params.titleBase || 'Sticker Maker US').slice(0, 58);
-  const singleSticker = { sticker: 'attach://file0', format: 'video' as const, emoji_list: [emoji] };
+  const titleBase = (params.titleBase || (kind === 'static' ? 'Sticker Maker US - صور' : 'Sticker Maker US')).slice(0, 58);
+  const singleSticker = { sticker: 'attach://file0', format: stickerFormat as any, emoji_list: [emoji] };
   const stickerList = JSON.stringify([singleSticker]);
   const stickerOne = JSON.stringify(singleSticker);
 
   for (let index = 1; index <= 10; index++) {
-    const name = stickerSetName(userId, botUsername, index);
+    const name = stickerSetName(userId, botUsername, index, kind);
     const title = (index <= 1 ? titleBase : `${titleBase} ${index}`).slice(0, 64);
     const existing = await getStickerSetOrNull(token, name);
 
@@ -115,7 +131,9 @@ export async function ensureUserStickerSet(params: {
         token,
         'addStickerToSet',
         { user_id: String(userId), name, sticker: stickerOne },
-        webmPath
+        webmPath,
+        contentType,
+        fileName
       );
       const after = await getStickerSetOrNull(token, name);
       return {
@@ -136,10 +154,12 @@ export async function ensureUserStickerSet(params: {
           user_id: String(userId),
           name,
           title,
-          sticker_format: 'video',
+          sticker_format: stickerFormat,
           stickers: stickerList
         },
-        webmPath
+        webmPath,
+        contentType,
+        fileName
       );
       const after = await getStickerSetOrNull(token, name);
       return {
@@ -192,9 +212,11 @@ export async function deleteUserStickerSets(
   maxIndex = 5
 ): Promise<string[]> {
   const deleted: string[] = [];
-  for (let index = 1; index <= maxIndex; index++) {
-    const name = stickerSetName(userId, botUsername, index);
-    if (await deleteStickerSetByName(token, name)) deleted.push(name);
+  for (const kind of ['animated', 'static'] as StickerKind[]) {
+    for (let index = 1; index <= maxIndex; index++) {
+      const name = stickerSetName(userId, botUsername, index, kind);
+      if (await deleteStickerSetByName(token, name)) deleted.push(name);
+    }
   }
   return deleted;
 }
