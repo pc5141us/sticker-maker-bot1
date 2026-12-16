@@ -124,30 +124,34 @@ export async function handleAnimatedMedia(ctx: Context) {
     } catch (e: any) {
       console.log(`🔎 [media] out inspect failed: ${e?.message}`);
     }
-    const sizeStr = formatBytes(stats.size);
-
-    await ctx.replyWithDocument(
-      { source: outputPath, filename: 'sticker_wa_anim.webp' },
-      {
-        reply_parameters: replyToMessageId ? { message_id: replyToMessageId } : undefined,
-        reply_to_message_id: replyToMessageId,
-        caption:
-          `✅ <b>تم تحويل الصورة المتحركة إلى استكر واتساب!</b>\n\n` +
-          `• <b>النوع:</b> ${animated ? 'متحرك' : 'ثابت'}\n` +
-          `• <b>المقاس:</b> 512×512 بكسل\n` +
-          `• <b>الحجم:</b> ${sizeStr} (متوافق مع واتساب)\n\n` +
-          `💡 احفظ الملف وأضفه إلى واتساب مباشرة.`,
-        parse_mode: 'HTML'
-      } as any
-    );
-
-    // نسخة متحركة داخل تليجرام (استكر حقيقي) — لجميع المستخدمين وليس للأدمن فقط
+    // المسار المتحرك: نرسل الاستكر المتحرك فقط (لا ملف .webp ثابت)
+    let animatedSent = false;
     if (ext !== '.webp') {
       try {
         await deliverAnimatedSticker(ctx, inputPath, sessionDir, replyToMessageId);
+        animatedSent = true;
       } catch (e: any) {
         console.log(`🎬 [media] animated delivery failed: ${e?.message}`);
       }
+    }
+
+    // احتياط فقط: لا نُرسل ملفاً ثابتاً إلا إذا تعذّرت النسخة المتحركة
+    if (!animatedSent) {
+      console.log(`🎬 [media] falling back to static webp file (ext=${ext})`);
+      await ctx.replyWithDocument(
+        { source: outputPath, filename: 'sticker_wa_anim.webp' },
+        {
+          reply_parameters: replyToMessageId ? { message_id: replyToMessageId } : undefined,
+          reply_to_message_id: replyToMessageId,
+          caption:
+            `✅ <b>تم تحويل الصورة المتحركة إلى استكر واتساب!</b>\n\n` +
+            `• <b>النوع:</b> ${animated ? 'متحرك' : 'ثابت'}\n` +
+            `• <b>المقاس:</b> 512×512 بكسل\n` +
+            `• <b>الحجم:</b> ${formatBytes(stats.size)} (متوافق مع واتساب)\n\n` +
+            `💡 احفظ الملف وأضفه إلى واتساب مباشرة.`,
+          parse_mode: 'HTML'
+        } as any
+      );
     }
 
     if (ctx.from) db.incrementConversions(ctx.from.id);
@@ -155,7 +159,7 @@ export async function handleAnimatedMedia(ctx: Context) {
     const tUploaded = Date.now();
     console.log(
       `⏱️ [media] ext=${ext} cold=${uptimeMs}ms download=${tDownloaded - tStart}ms ` +
-      `convert=${tConverted - tDownloaded}ms upload=${tUploaded - tConverted}ms ` +
+      `convert=${tConverted - tDownloaded}ms send=${tUploaded - tConverted}ms animated=${animatedSent} ` +
       `total=${tUploaded - tStart}ms size=${stats.size}`
     );
 

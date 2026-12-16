@@ -99,34 +99,38 @@ export async function handleSingleSticker(ctx: Context) {
       const sizeStr = formatBytes(stats.size);
       const typeLabel = type === 'static' ? 'ثابت' : type === 'video' ? 'فيديو متحرك' : 'متحرك TGS';
 
-      console.log(`📤 [sticker] sending document (${stats.size} bytes)…`);
-      const sendOnce = (fn: () => Promise<any>) =>
-        Promise.race([
-          fn(),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('انتهت مهلة إرسال الاستكر (25 ثانية)')), 25000))
-        ]);
-      await sendOnce(() => ctx.replyWithDocument(
-        { source: outputPath, filename: `sticker_wa_${sticker.emoji || 'stk'}.webp` },
-        {
-          reply_parameters: replyToMessageId ? { message_id: replyToMessageId } : undefined,
-          reply_to_message_id: replyToMessageId,
-          caption: `✅ <b>تم تحويل الاستكر بنجاح!</b>\n\n` +
-            `📌 <b>رداً على استكرك:</b> ${sticker.emoji || '🎨'}\n` +
-            `• <b>النوع:</b> ${typeLabel}\n` +
-            `• <b>المقاس:</b> 512×512 بكسل\n` +
-            `• <b>الحجم:</b> ${sizeStr} (متوافق مع واتساب)\n\n` +
-            `💡 يمكنك حفظ الملف واستخدامه مباشرة في واتساب.`,
-          parse_mode: 'HTML'
-        } as any
-      ));
-
-      // استكر الفيديو: نسلّم أيضاً نسخة متحركة حقيقية داخل تيليجرام (لكل المستخدمين)
+      // الاستكر المتحرك/الفيديو: نرسل الاستكر المتحرك فقط (لا ملف .webp ثابت)
+      let animatedSent = false;
       if (type === 'video') {
         try {
           await deliverAnimatedSticker(ctx, inputPath, sessionDir, replyToMessageId);
+          animatedSent = true;
         } catch (e: any) {
           console.log(`🎬 [sticker] animated delivery failed: ${e?.message}`);
         }
+      }
+
+      if (!animatedSent) {
+        console.log(`📤 [sticker] sending document (${stats.size} bytes)…`);
+        const sendOnce = (fn: () => Promise<any>) =>
+          Promise.race([
+            fn(),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('انتهت مهلة إرسال الاستكر (25 ثانية)')), 25000))
+          ]);
+        await sendOnce(() => ctx.replyWithDocument(
+          { source: outputPath, filename: `sticker_wa_${sticker.emoji || 'stk'}.webp` },
+          {
+            reply_parameters: replyToMessageId ? { message_id: replyToMessageId } : undefined,
+            reply_to_message_id: replyToMessageId,
+            caption: `✅ <b>تم تحويل الاستكر بنجاح!</b>\n\n` +
+              `📌 <b>رداً على استكرك:</b> ${sticker.emoji || '🎨'}\n` +
+              `• <b>النوع:</b> ${typeLabel}\n` +
+              `• <b>المقاس:</b> 512×512 بكسل\n` +
+              `• <b>الحجم:</b> ${sizeStr} (متوافق مع واتساب)\n\n` +
+              `💡 يمكنك حفظ الملف واستخدامه مباشرة في واتساب.`,
+            parse_mode: 'HTML'
+          } as any
+        ));
       }
 
       if (ctx.from) db.incrementConversions(ctx.from.id);
@@ -136,7 +140,7 @@ export async function handleSingleSticker(ctx: Context) {
       const cv = tConverted ? tConverted - (tDownloaded || tStart) : -1;
       console.log(
         `⏱️ [sticker] type=${type} cold=${uptimeMs}ms download=${dl}ms convert=${cv}ms ` +
-        `upload=${tUploaded - tConverted}ms total=${tUploaded - tStart}ms size=${stats.size}`
+        `send=${tUploaded - tConverted}ms animated=${animatedSent} total=${tUploaded - tStart}ms size=${stats.size}`
       );
 
       const statusMsg = await statusPromise;
