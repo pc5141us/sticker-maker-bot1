@@ -3,6 +3,13 @@ import sharp from 'sharp';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegInstaller from 'ffmpeg-static';
 import { tgsEngine } from './tgs-engine.js';
+import {
+  watermarkEnabled,
+  watermarkPngPath,
+  watermarkComplexFilter,
+  fitFilter,
+  buildStaticCanvas
+} from './watermark.js';
 
 // ضبط مسار ffmpeg تلقائياً
 const ffmpegPath = (ffmpegInstaller as any)?.default || ffmpegInstaller;
@@ -19,35 +26,31 @@ export type StickerType = 'static' | 'video' | 'animated';
  * - الصيغة: WebP
  */
 export async function convertStaticSticker(inputPath: string, outputPath: string): Promise<string> {
+  const useWm = watermarkEnabled();
+
   // التحقق أولاً إذا كان الملف جاهزاً ومطابقاً للشروط لتوفير وقت المعالجة
-  try {
-    const stats = await fs.stat(inputPath);
-    if (stats.size <= 96 * 1024 && inputPath.endsWith('.webp')) {
-      const meta = await sharp(inputPath).metadata();
-      if (meta.width === 512 && meta.height === 512 && meta.format === 'webp') {
-        await fs.copyFile(inputPath, outputPath);
-        return outputPath;
+  // (يُتخطّى عندما تكون العلامة مفعّلة لأن الصورة تحتاج إعادة بناء مع الشريط)
+  if (!useWm) {
+    try {
+      const stats = await fs.stat(inputPath);
+      if (stats.size <= 96 * 1024 && inputPath.endsWith('.webp')) {
+        const meta = await sharp(inputPath).metadata();
+        if (meta.width === 512 && meta.height === 512 && meta.format === 'webp') {
+          await fs.copyFile(inputPath, outputPath);
+          return outputPath;
+        }
       }
-    }
-  } catch (_) {}
+    } catch (_) {}
+  }
 
-  // تحويل فائق السرعة باستخدام effort: 1 لسرعة قصوى
-  let buffer = await sharp(inputPath)
-    .resize(512, 512, {
-      fit: 'contain',
-      background: { r: 0, g: 0, b: 0, alpha: 0 }
-    })
-    .webp({ quality: 80, effort: 1 })
-    .toBuffer();
+  const encode = async (quality: number) => {
+    const canvas = await buildStaticCanvas(inputPath);
+    return canvas.webp({ quality, effort: 1 }).toBuffer();
+  };
 
+  let buffer = await encode(80);
   if (buffer.length > 98 * 1024) {
-    buffer = await sharp(inputPath)
-      .resize(512, 512, {
-        fit: 'contain',
-        background: { r: 0, g: 0, b: 0, alpha: 0 }
-      })
-      .webp({ quality: 60, effort: 1 })
-      .toBuffer();
+    buffer = await encode(60);
   }
 
   await fs.writeFile(outputPath, buffer);
@@ -63,54 +66,51 @@ export async function convertStaticSticker(inputPath: string, outputPath: string
  * - الحجم: أقل من 500 كيلوبايت
  */
 export async function convertVideoSticker(inputPath: string, outputPath: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    ffmpeg(inputPath)
-      .setDuration(3)
-      .outputOptions([
-        '-vf fps=14,scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000',
+  const wmPath = await watermarkPngPath();
+
+  const render = (
+    outPath: string,
+    opts: { fps: number; q: number; compression: number; contentScale?: number }
+  ) =>
+    new Promise<void>((resolve, reject) => {
+      const cmd = ffmpeg(inputPath).setDuration(3);
+      const outputOptions = [
         '-vcodec libwebp',
+        '-pix_fmt yuva420p',
         '-lossless 0',
-        '-compression_level 1',
-        '-q:v 40',
+        `-compression_level ${opts.compression}`,
+        `-q:v ${opts.q}`,
         '-loop 0',
         '-an',
         '-threads 0'
-      ])
-      .save(outputPath)
-      .on('end', async () => {
-        try {
-          const stats = await fs.stat(outputPath);
-          if (stats.size > 480 * 1024) {
-            const compressedPath = outputPath.replace('.webp', '_comp.webp');
-            ffmpeg(inputPath)
-              .setDuration(3)
-              .outputOptions([
-                '-vf fps=12,scale=384:384:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000',
-                '-vcodec libwebp',
-                '-lossless 0',
-                '-compression_level 2',
-                '-q:v 25',
-                '-loop 0',
-                '-an',
-                '-threads 0'
-              ])
-              .save(compressedPath)
-              .on('end', async () => {
-                await fs.rename(compressedPath, outputPath);
-                resolve(outputPath);
-              })
-              .on('error', () => resolve(outputPath));
-          } else {
-            resolve(outputPath);
-          }
-        } catch (e) {
-          resolve(outputPath);
-        }
-      })
-      .on('error', (err: any) => {
-        reject(new Error(`فشل تحويل استكر الفيديو: ${err.message}`));
-      });
-  });
+      ];
+      if (wmPath) {
+        // الإطار في مساحة 512×462 والباقي شفاف، والعلامة داخل الشريط المضاف
+        cmd.input(wmPath);
+        cmd.complexFilter(watermarkComplexFilter(opts.fps, opts.contentScale), 'out');
+      } else {
+        outputOptions.unshift(`-vf fps=${opts.fps},${fitFilter(opts.contentScale)}`);
+      }
+      cmd
+        .outputOptions(outputOptions)
+        .save(outPath)
+        .on('end', () => resolve())
+        .on('error', (err: any) => reject(new Error(`فشل تحويل استكر الفيديو: ${err.message}`)));
+    });
+
+  await render(outputPath, { fps: 14, q: 40, compression: 1 });
+
+  const stats = await fs.stat(outputPath);
+  if (stats.size > 480 * 1024) {
+    const compressedPath = outputPath.replace('.webp', '_comp.webp');
+    try {
+      await render(compressedPath, { fps: 12, q: 25, compression: 2, contentScale: 384 });
+      await fs.rename(compressedPath, outputPath);
+    } catch (_) {
+      // نبقى على النسخة الأولى إذا فشلت خطوة الضغط
+    }
+  }
+  return outputPath;
 }
 
 /**
@@ -119,20 +119,27 @@ export async function convertVideoSticker(inputPath: string, outputPath: string)
  * حدود ملصق الفيديو في تيليجرام: 512×512، حتى 3 ثوانٍ، حتى 30 إطار/ثانية، أقل من 512 كيلوبايت.
  */
 export async function convertVideoStickerWebm(inputPath: string, outputPath: string): Promise<string> {
+  const wmPath = await watermarkPngPath();
   const attempt = (crf: number, fps: number) =>
     new Promise<void>((resolve, reject) => {
-      ffmpeg(inputPath)
-        .setDuration(3)
-        .outputOptions([
-          `-vf fps=${fps},scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000`,
-          '-c:v libvpx-vp9',
-          '-pix_fmt yuva420p',
-          '-b:v 0',
-          `-crf ${crf}`,
-          '-auto-alt-ref 0',
-          '-an',
-          '-threads 0'
-        ])
+      const cmd = ffmpeg(inputPath).setDuration(3);
+      const outputOptions = [
+        '-c:v libvpx-vp9',
+        '-pix_fmt yuva420p',
+        '-b:v 0',
+        `-crf ${crf}`,
+        '-auto-alt-ref 0',
+        '-an',
+        '-threads 0'
+      ];
+      if (wmPath) {
+        cmd.input(wmPath);
+        cmd.complexFilter(watermarkComplexFilter(fps), 'out');
+      } else {
+        outputOptions.unshift(`-vf fps=${fps},${fitFilter()}`);
+      }
+      cmd
+        .outputOptions(outputOptions)
         .save(outputPath)
         .on('end', () => resolve())
         .on('error', (err: any) => reject(new Error(err.message)));

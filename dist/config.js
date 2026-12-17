@@ -17,14 +17,21 @@ function resolveBotToken() {
     if (process.env.BOT_TOKEN) {
         return process.env.BOT_TOKEN;
     }
-    // 3. التراجع للتوكن الافتراضي للبوت
-    return '8694545980:AAFTcq3XJYLWbSTQpZM1vNOFZBL9sBsdi4A';
+    // 3. لا يوجد توكن: نعيد سلسلة فارغة ليفشل التشغيل برسالة واضحة بدل استخدام توكن مكتوب في الكود
+    return '';
 }
 export const config = {
     botToken: resolveBotToken(),
     adminId: parseInt(process.env.ADMIN_ID || '682572594', 10),
+    // حساب الناشر: يملك كل الحزم (اسم كل حزمة يظل باسم المستخدم) حتى يرى المستخدم زر
+    // "إضافة إلى الملصقات" بدل "تعديل الحزمة". تيليجرام لا يسمح للبوت بامتلاك حزمة.
+    publisherId: parseInt(process.env.PUBLISHER_ID || '9081068853', 10),
     tempDir: process.env.VERCEL ? '/tmp/tg-temp' : path.resolve(process.cwd(), process.env.TEMP_DIR || 'temp'),
-    maxPackStickers: parseInt(process.env.MAX_PACK_STICKERS || '300', 10),
+    // حد أقصى 60 استكراً لكل عملية توليد، تُقسَّم على حزم بحجم 30 (حد واتساب لكل حزمة)
+    maxPackStickers: parseInt(process.env.MAX_PACK_STICKERS || '60', 10),
+    // العلامة المائية: شريط شفاف يُضاف أسفل الإطار داخل كانفس 512، والنص داخله.
+    // الإطار يبقى بنسبته الطبيعية بدون قص أو تمديد. أوقفها بـ WATERMARK_ENABLED=0.
+    watermarkEnabled: (process.env.WATERMARK_ENABLED || '1') !== '0',
     maxStaticSizeKb: parseInt(process.env.MAX_STATIC_SIZE_KB || '100', 10),
     maxAnimatedSizeKb: parseInt(process.env.MAX_ANIMATED_SIZE_KB || '500', 10),
 };
@@ -35,3 +42,4 @@ else if (process.env.ENCRYPTED_BOT_TOKEN) {
     console.log(`🔒 تم تحميل التوكن المشفر بنجاح (${maskToken(config.botToken)})`);
 }
 console.log(`👑 معرف الأدمن المعتمد: ${config.adminId}`);
+console.log(`🖋️ حساب الناشر للحزم: ${config.publisherId}`);
