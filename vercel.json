@@ -5,6 +5,10 @@
     "api/webhook.ts": {
       "memory": 1024,
       "maxDuration": 60
+    },
+    "api/packjob.ts": {
+      "memory": 1024,
+      "maxDuration": 60
     }
   }
 }
